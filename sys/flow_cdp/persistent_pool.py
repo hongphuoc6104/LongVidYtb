@@ -360,6 +360,14 @@ class PersistentWorkerPool:
         """Spawn worker threads and establish persistent sessions."""
         if self.is_running:
             return
+        try:
+            from .resource_locks import apply_system_proxy_to_environ
+
+            apply_system_proxy_to_environ(allow_direct_fallback=False)
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
         self.is_running = True
         self.abort_event.clear()
 
@@ -1224,21 +1232,7 @@ class PersistentWorkerPool:
             staging_dir.mkdir(parents=True, exist_ok=True)
             staging_path = staging_dir / f"temp_{task_idx}_{prof_cfg['name']}.jpg"
 
-            img_data = b""
-            for dl_attempt in range(3):
-                try:
-                    req = urllib.request.Request(media_url, headers={"User-Agent": "video-pilot"})
-                    with urllib.request.urlopen(req, timeout=45) as resp:
-                        img_data = resp.read()
-                    if len(img_data) >= 5000:
-                        break
-                except Exception as dl_err:
-                    if dl_attempt == 2:
-                        raise RuntimeError(f"Download failed after 3 attempts: {dl_err}") from dl_err
-                    time.sleep(1.0)
-
-            if len(img_data) < 5000:
-                raise RuntimeError(f"Downloaded image too small ({len(img_data)} bytes)")
+            img_data = self._download_media_bytes(media_url)
 
             staging_path.write_bytes(img_data)
             with Image.open(staging_path) as im:
@@ -1265,6 +1259,30 @@ class PersistentWorkerPool:
             "height": height,
             "profile_id": prof_cfg["name"],
         }
+
+    @staticmethod
+    def _download_media_bytes(media_url: str, *, retries: int = 3, timeout: float = 45.0) -> bytes:
+        try:
+            from .resource_locks import apply_system_proxy_to_environ
+
+            apply_system_proxy_to_environ(allow_direct_fallback=False)
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+        img_data = b""
+        for dl_attempt in range(retries):
+            try:
+                req = urllib.request.Request(media_url, headers={"User-Agent": "video-pilot"})
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    img_data = resp.read()
+                if len(img_data) >= 5000:
+                    return img_data
+            except Exception as dl_err:
+                if dl_attempt == retries - 1:
+                    raise RuntimeError(f"Download failed after {retries} attempts: {dl_err}") from dl_err
+                time.sleep(1.0)
+        raise RuntimeError(f"Downloaded image too small ({len(img_data)} bytes)")
 
     def _execute_batch_task_rpc(
         self,
@@ -1308,21 +1326,7 @@ class PersistentWorkerPool:
                 staging_dir.mkdir(parents=True, exist_ok=True)
                 staging_path = staging_dir / f"temp_{task_idx}_{prof_cfg['name']}.jpg"
 
-                img_data = b""
-                for dl_attempt in range(3):
-                    try:
-                        req = urllib.request.Request(media_url, headers={"User-Agent": "video-pilot"})
-                        with urllib.request.urlopen(req, timeout=45) as resp:
-                            img_data = resp.read()
-                        if len(img_data) >= 5000:
-                            break
-                    except Exception as dl_err:
-                        if dl_attempt == 2:
-                            raise RuntimeError(f"Download failed after 3 attempts: {dl_err}") from dl_err
-                        time.sleep(1.0)
-
-                if len(img_data) < 5000:
-                    raise RuntimeError(f"Downloaded image too small ({len(img_data)} bytes)")
+                img_data = self._download_media_bytes(media_url)
 
                 staging_path.write_bytes(img_data)
                 with Image.open(staging_path) as im:

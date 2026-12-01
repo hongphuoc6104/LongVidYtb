@@ -1077,3 +1077,109 @@ def test_v42_traffic_burst_failover_and_persistent_sidecar_creation(tmp_path: Pa
     ]
     assert sleeps == [8.0, 8.0]
     assert any("[TRAFFIC_MODEL_FAILOVER]" in rec.message for rec in caplog.records)
+
+
+def test_get_channel_profiles_excludes_studio_ports_9226_and_9240(tmp_path: Path, monkeypatch) -> None:
+    """_get_channel_profiles must always exclude Studio ports 9226/9240 (profile_5/profile_19)."""
+    from flow_video.models import ChainMode, VideoChainSpec
+    from flow_video.orchestrator import FlowVideoChainOrchestrator
+
+    monkeypatch.delenv("VP_ALLOW_STUDIO_PORTS_IN_FLOW", raising=False)
+    monkeypatch.delenv("VP_FLOW_PROFILES", raising=False)
+    monkeypatch.setattr(
+        "flow_video.orchestrator.get_all_configured_profiles",
+        lambda: [
+            {"name": "profile_5", "cdp_port": 9226},
+            {"name": "profile_19", "cdp_port": 9240},
+            {"name": "profile_18", "cdp_port": 9239},
+            {"name": "profile_en01", "cdp_port": 9251},
+        ],
+    )
+    monkeypatch.setattr("flow_cdp.resource_locks.is_profile_unauthenticated", lambda _n: False)
+    spec = VideoChainSpec(
+        job_id="studio_guard",
+        mode=ChainMode.SCENE_PAIRS,
+        channel_id="ban_do_quyen_luc",
+        aspect="16:9",
+        video_model="omni_flash",
+    )
+    orch = FlowVideoChainOrchestrator(spec=spec, work_dir=tmp_path, dry_run=True)
+    orch.credit_ledger = _make_dummy_ledger()  # type: ignore[assignment]
+    res = orch._get_channel_profiles()
+    ports = {int(p["cdp_port"]) for p in res}
+    names = {str(p["name"]) for p in res}
+    assert 9226 not in ports and 9240 not in ports
+    assert "profile_5" not in names and "profile_19" not in names
+    assert names == {"profile_18", "profile_en01"}
+
+
+def test_orchestrator_trips_host_ip_circuit_breaker_after_3_distinct_error7_profiles(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """3 distinct profiles hitting PUBLIC_ERROR_UNUSUAL_ACTIVITY with 0 completions trips FLOW_HOST_IP_CIRCUIT_OPEN."""
+    import asyncio
+
+    import pytest
+    from flow_video.models import ChainMode, VideoChainSpec, VideoClipTask
+    from flow_video.orchestrator import FlowVideoChainOrchestrator
+
+    monkeypatch.setenv("VP_MAX_CONSECUTIVE_ERR7_PROFILES", "3")
+    frame = tmp_path / "f00.png"
+    frame.write_bytes(b"png")
+    spec = VideoChainSpec(
+        job_id="err7_breaker",
+        mode=ChainMode.SCENE_PAIRS,
+        channel_id="ban_do_quyen_luc",
+        aspect="16:9",
+        video_model="omni_flash",
+    )
+    orch = FlowVideoChainOrchestrator(
+        spec=spec,
+        work_dir=tmp_path,
+        max_workers=1,
+        resume=False,
+        max_retries_per_clip=6,
+        reuse_warm_sessions=False,
+    )
+    orch.credit_ledger = _make_dummy_ledger()  # type: ignore[assignment]
+    profiles = [
+        {"name": "p1", "cdp_port": 9961},
+        {"name": "p2", "cdp_port": 9962},
+        {"name": "p3", "cdp_port": 9963},
+        {"name": "p4", "cdp_port": 9964},
+    ]
+    monkeypatch.setattr(orch, "_get_channel_profiles", lambda: profiles)
+
+    async def _fast_sleep(_sec: float) -> None:
+        return None
+
+    monkeypatch.setattr("flow_video.orchestrator.asyncio.sleep", _fast_sleep)
+    tried: list[str] = []
+
+    async def _always_err7(_clip: VideoClipTask, profile_cfg: dict | None = None) -> None:
+        tried.append(str((profile_cfg or {}).get("name")))
+        raise RuntimeError("FLOW_PROVIDER_BLOCKED: PUBLIC_ERROR_UNUSUAL_ACTIVITY")
+
+    monkeypatch.setattr(orch, "_generate_single_clip", _always_err7)
+    tasks = [
+        VideoClipTask(
+            clip_id=f"B0{i}",
+            index=i,
+            start_frame_path=str(frame),
+            motion_prompt="glide",
+            duration_seconds=6,
+            target_duration=5.0,
+            output_mp4_path=str(tmp_path / f"c{i}.mp4"),
+            video_model="omni_flash",
+            transition_mode="seam",
+            credit_cost=20,
+        )
+        for i in range(2)
+    ]
+    with pytest.raises(RuntimeError, match="FLOW_HOST_IP_CIRCUIT_OPEN"):
+        asyncio.run(orch._generate_clips_parallel(tasks))
+
+    assert len(tried) == 3
+    assert "p4" not in tried
+    assert all("FLOW_HOST_IP_CIRCUIT_OPEN" in str(t.error) for t in tasks)
+

@@ -24,14 +24,27 @@ import json
 import os
 import random
 import re
+import socket
 import subprocess
 import time
 from pathlib import Path
 from typing import IO, Any
+from urllib.parse import urlparse
 
 LOCKS_DIR = Path.home() / ".cache/video-pilot/locks"
 MIN_DEV_SHM_FREE_MB = 512
 UNAUTHENTICATED_FILE_NAME = "unauthenticated_profiles.json"
+STUDIO_PORT_NUMBERS = frozenset({9226, 9240})
+DEFAULT_PROXY_BYPASS_HOSTS = (
+    "localhost",
+    "127.0.0.1",
+    "127.0.0.0/8",
+    "::1",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+)
+_SYSTEM_PROXY_CACHE: dict[str, Any] = {"ts": 0.0, "cfg": None}
+_SYSTEM_PROXY_CACHE_TTL_SEC = 15.0
 
 
 def ensure_locks_dir(locks_dir: Path | None = None) -> Path:
@@ -158,6 +171,272 @@ DEFAULT_MAX_GLOBAL_BROWSERS = compute_optimal_browser_slots()
 DEFAULT_MAX_BROWSER_SLOTS = DEFAULT_MAX_GLOBAL_BROWSERS
 
 
+def _strip_quotes(val: str) -> str:
+    return val.strip().strip("'\"")
+
+
+def _normalize_proxy_url(raw: str, *, for_chrome: bool = False) -> str:
+    url = _strip_quotes(raw)
+    if not url:
+        return ""
+    if "://" not in url:
+        url = f"http://{url}"
+    if for_chrome and url.lower().startswith("socks5h://"):
+        url = "socks5://" + url[len("socks5h://") :]
+    return url
+
+
+def _parse_proxy_host_port(proxy_url: str) -> tuple[str, int] | None:
+    try:
+        parsed = urlparse(proxy_url if "://" in proxy_url else f"http://{proxy_url}")
+        host = parsed.hostname
+        if not host:
+            return None
+        if parsed.port is not None:
+            return host, int(parsed.port)
+        scheme = (parsed.scheme or "http").lower()
+        return host, 1080 if scheme.startswith("socks") else 8080
+    except Exception:
+        return None
+
+
+def _build_bypass_lists(raw_ignore: str = "") -> tuple[str, str]:
+    items: list[str] = []
+    seen: set[str] = set()
+    for candidate in list(DEFAULT_PROXY_BYPASS_HOSTS) + [
+        p.strip() for p in raw_ignore.replace(";", ",").split(",") if p.strip()
+    ]:
+        low = candidate.lower()
+        if low not in seen:
+            seen.add(low)
+            items.append(candidate)
+    return ";".join(items), ",".join(items)
+
+
+def _discover_host_proxy_settings() -> dict[str, str] | None:
+    """Discover manual proxy from GNOME gsettings or ~/.bashrc (cached 15s)."""
+    now = time.monotonic()
+    if now - float(_SYSTEM_PROXY_CACHE.get("ts") or 0.0) < _SYSTEM_PROXY_CACHE_TTL_SEC:
+        cached = _SYSTEM_PROXY_CACHE.get("cfg")
+        return dict(cached) if isinstance(cached, dict) else None
+
+    discovered: dict[str, str] | None = None
+    try:
+        mode = _strip_quotes(
+            subprocess.check_output(
+                ["gsettings", "get", "org.gnome.system.proxy", "mode"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=1.5,
+            )
+        ).lower()
+        if mode == "manual":
+            proxies: dict[str, str] = {}
+            for scheme in ("https", "http", "socks"):
+                host = _strip_quotes(
+                    subprocess.check_output(
+                        ["gsettings", "get", f"org.gnome.system.proxy.{scheme}", "host"],
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        timeout=1.5,
+                    )
+                )
+                port_s = _strip_quotes(
+                    subprocess.check_output(
+                        ["gsettings", "get", f"org.gnome.system.proxy.{scheme}", "port"],
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        timeout=1.5,
+                    )
+                )
+                pnum = int(port_s) if port_s.isdigit() else 0
+                if host and pnum > 0:
+                    proto = "socks5" if scheme == "socks" else "http"
+                    proxies[scheme] = f"{proto}://{host}:{pnum}"
+            raw_ig = subprocess.check_output(
+                ["gsettings", "get", "org.gnome.system.proxy", "ignore-hosts"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=1.5,
+            ).strip()
+            ig_cleaned = ",".join(_strip_quotes(x) for x in raw_ig.strip("[]").split(",") if _strip_quotes(x))
+            primary = proxies.get("https") or proxies.get("http") or proxies.get("socks")
+            if primary:
+                discovered = {
+                    "primary": primary,
+                    "http": proxies.get("http") or proxies.get("https") or "",
+                    "socks": proxies.get("socks") or "",
+                    "ignore": ig_cleaned,
+                }
+    except Exception:
+        pass
+
+    if discovered is None:
+        bashrc = Path.home() / ".bashrc"
+        if bashrc.is_file():
+            try:
+                env_found: dict[str, str] = {}
+                for line in bashrc.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("#"):
+                        continue
+                    m = re.match(
+                        r"^(?:export\s+)?(HTTPS_PROXY|https_proxy|HTTP_PROXY|http_proxy|ALL_PROXY|all_proxy|NO_PROXY|no_proxy)=(.+)$",
+                        stripped,
+                    )
+                    if m:
+                        env_found[m.group(1)] = _strip_quotes(m.group(2))
+                primary = (
+                    env_found.get("HTTPS_PROXY")
+                    or env_found.get("https_proxy")
+                    or env_found.get("HTTP_PROXY")
+                    or env_found.get("http_proxy")
+                    or env_found.get("ALL_PROXY")
+                    or env_found.get("all_proxy")
+                )
+                if primary:
+                    http_u = (
+                        env_found.get("HTTPS_PROXY")
+                        or env_found.get("https_proxy")
+                        or env_found.get("HTTP_PROXY")
+                        or env_found.get("http_proxy")
+                        or ""
+                    )
+                    discovered = {
+                        "primary": primary,
+                        "http": http_u,
+                        "ignore": env_found.get("NO_PROXY") or env_found.get("no_proxy") or "",
+                    }
+            except OSError:
+                pass
+
+    _SYSTEM_PROXY_CACHE["ts"] = now
+    _SYSTEM_PROXY_CACHE["cfg"] = dict(discovered) if isinstance(discovered, dict) else None
+    return discovered
+
+
+_DIRECT_PROXY_TOKENS = frozenset({"direct", "none", "off", "0"})
+_PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+
+
+def is_direct_proxy_override(env: dict[str, str] | None = None) -> bool:
+    """Return True when `VP_CHROME_PROXY_SERVER` explicitly disables proxying (`direct`/`none`/`off`/`0`)."""
+    eff_env = os.environ if env is None else env
+    override = str(eff_env.get("VP_CHROME_PROXY_SERVER") or os.environ.get("VP_CHROME_PROXY_SERVER") or "").strip()
+    return override.lower() in _DIRECT_PROXY_TOKENS
+
+
+def resolve_system_proxy_config(
+    env: dict[str, str] | None = None,
+    *,
+    port: int = 0,
+    allow_direct_fallback: bool | None = None,
+) -> dict[str, str] | None:
+    """Resolve active proxy settings, normalize for Chrome/Python, and fail closed on unreachable proxies."""
+    eff_env = os.environ if env is None else env
+    override = str(eff_env.get("VP_CHROME_PROXY_SERVER") or os.environ.get("VP_CHROME_PROXY_SERVER") or "").strip()
+    if override.lower() in _DIRECT_PROXY_TOKENS:
+        return None
+
+    primary = override
+    http_url = ""
+    raw_ignore = eff_env.get("NO_PROXY") or eff_env.get("no_proxy") or ""
+    if not primary:
+        http_url = (
+            eff_env.get("HTTPS_PROXY")
+            or eff_env.get("https_proxy")
+            or eff_env.get("HTTP_PROXY")
+            or eff_env.get("http_proxy")
+            or ""
+        ).strip()
+        all_url = (eff_env.get("ALL_PROXY") or eff_env.get("all_proxy") or "").strip()
+        primary = http_url or all_url
+
+    if not primary and env is None and "PYTEST_CURRENT_TEST" not in os.environ:
+        host_cfg = _discover_host_proxy_settings()
+        if host_cfg:
+            primary = host_cfg.get("http") or host_cfg.get("primary") or ""
+            http_url = host_cfg.get("http") or ""
+            if not raw_ignore:
+                raw_ignore = host_cfg.get("ignore") or ""
+
+    if not primary:
+        return None
+
+    chrome_source = http_url or primary
+    chrome_proxy = _normalize_proxy_url(chrome_source, for_chrome=True)
+    if not chrome_proxy:
+        return None
+    normalized_http = _normalize_proxy_url(http_url or primary, for_chrome=False)
+    chrome_bypass, no_proxy = _build_bypass_lists(raw_ignore)
+
+    skip_probe = (
+        str(eff_env.get("VP_SKIP_PROXY_PROBE") or os.environ.get("VP_SKIP_PROXY_PROBE") or "").strip() == "1"
+    )
+    if not skip_probe:
+        host_port = _parse_proxy_host_port(chrome_proxy)
+        if host_port is None:
+            raise RuntimeError(f"FLOW_PROXY_UNREACHABLE: invalid proxy address {chrome_proxy!r}")
+        p_host, p_port = host_port
+        try:
+            with socket.create_connection((p_host, p_port), timeout=1.5):
+                pass
+        except OSError as exc:
+            can_fallback = (
+                allow_direct_fallback
+                if allow_direct_fallback is not None
+                else (
+                    int(port) in STUDIO_PORT_NUMBERS
+                    or str(
+                        eff_env.get("VP_PROXY_FALLBACK_DIRECT") or os.environ.get("VP_PROXY_FALLBACK_DIRECT") or ""
+                    ).strip()
+                    == "1"
+                )
+            )
+            if can_fallback:
+                return None
+            raise RuntimeError(
+                f"FLOW_PROXY_UNREACHABLE: configured proxy {chrome_proxy} is unreachable; "
+                "refusing to leak local host IP (set VP_PROXY_FALLBACK_DIRECT=1 or "
+                "VP_CHROME_PROXY_SERVER=direct to override)"
+            ) from exc
+
+    return {
+        "chrome_proxy": chrome_proxy,
+        "http_proxy": normalized_http,
+        "chrome_bypass": chrome_bypass,
+        "no_proxy": no_proxy,
+    }
+
+
+def apply_system_proxy_to_environ(
+    target_env: dict[str, str] | None = None,
+    *,
+    allow_direct_fallback: bool = True,
+) -> dict[str, str] | None:
+    """Apply resolved system/host proxy into `target_env` (or strip proxy vars on `direct` override)."""
+    env_map = os.environ if target_env is None else target_env
+    if is_direct_proxy_override(env_map):
+        for k in _PROXY_ENV_KEYS:
+            env_map.pop(k, None)
+        return None
+    cfg = resolve_system_proxy_config(env=None, allow_direct_fallback=allow_direct_fallback)
+    if not cfg:
+        return None
+    http_val = cfg["http_proxy"] or cfg["chrome_proxy"]
+    env_map["HTTP_PROXY"] = http_val
+    env_map["HTTPS_PROXY"] = http_val
+    env_map["http_proxy"] = http_val
+    env_map["https_proxy"] = http_val
+    env_map["NO_PROXY"] = cfg["no_proxy"]
+    env_map["no_proxy"] = cfg["no_proxy"]
+    if cfg["http_proxy"]:
+        for k in ("ALL_PROXY", "all_proxy"):
+            if str(env_map.get(k) or "").lower().startswith("socks5h://"):
+                env_map.pop(k, None)
+    return cfg
+
+
 def detect_local_gpu_display(env: dict[str, str] | None = None) -> tuple[bool, dict[str, str]]:
     """Prepare environment variables for local X11/NVIDIA hardware acceleration if available."""
     base_env = dict(os.environ if env is None else env)
@@ -202,6 +481,10 @@ def build_optimized_chrome_launch(
         else:
             out_env["DISPLAY"] = ":0"
 
+    has_custom_proxy = any(a.startswith("--proxy-server=") or a == "--no-proxy-server" for a in (extra_args or ()))
+    direct_override = (not has_custom_proxy) and is_direct_proxy_override(env)
+    proxy_cfg = None if (has_custom_proxy or direct_override) else resolve_system_proxy_config(env=env, port=port)
+
     target_dir = Path(user_data_dir).expanduser().resolve()
     cmd: list[str] = [
         binary,
@@ -240,6 +523,28 @@ def build_optimized_chrome_launch(
         "--disk-cache-size=67108864",
         "--media-cache-size=16777216",
     ])
+
+    if direct_override:
+        cmd.append("--no-proxy-server")
+        for k in _PROXY_ENV_KEYS:
+            out_env.pop(k, None)
+    elif proxy_cfg:
+        cmd.extend([
+            f"--proxy-server={proxy_cfg['chrome_proxy']}",
+            f"--proxy-bypass-list={proxy_cfg['chrome_bypass']}",
+            "--disable-quic",
+            "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+            "--enforce-webrtc-ip-permission-check",
+        ])
+        out_env["HTTP_PROXY"] = proxy_cfg["http_proxy"]
+        out_env["HTTPS_PROXY"] = proxy_cfg["http_proxy"]
+        out_env["http_proxy"] = proxy_cfg["http_proxy"]
+        out_env["https_proxy"] = proxy_cfg["http_proxy"]
+        out_env["NO_PROXY"] = proxy_cfg["no_proxy"]
+        out_env["no_proxy"] = proxy_cfg["no_proxy"]
+        for k in ("ALL_PROXY", "all_proxy"):
+            if str(out_env.get(k) or "").lower().startswith("socks5h://"):
+                out_env.pop(k, None)
 
     # Only fall back to disk-backed /tmp shared memory when /dev/shm is constrained (e.g. Docker 64MB)
     if not has_sufficient_dev_shm(MIN_DEV_SHM_FREE_MB, shm_path=shm_path):

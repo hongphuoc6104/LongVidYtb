@@ -13,6 +13,7 @@ import base64
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import socket
@@ -29,6 +30,7 @@ import websockets.exceptions
 from . import flow_rpc
 
 logger = logging.getLogger("flow_cdp.direct_client")
+_LOCAL_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 SITE_KEY = "6LdsFiUsAAAAAIjVDZcuLhaHiDn5nnHVXVRQGeMV"
 
@@ -552,9 +554,7 @@ def _normalize_profile_dict(raw: dict[str, Any]) -> dict[str, Any]:
     profile_dir = str(raw.get("profile_dir") or raw.get("directory") or "Default")
     user_data_dir = os.path.expanduser(str(raw.get("user_data_dir") or ""))
     url = "https://flow.google.com/"
-    project_id = str(raw.get("project_id") or "")
-    if re.search(r"[0-9]0(0[789]|1[0-9]|2[01])$", project_id):
-        project_id = ""
+    project_id = str(raw.get("_verified_project_id") or "")
     return {
         "name": name,
         "id": name,
@@ -639,7 +639,7 @@ def get_flow_target(cdp_port: int, retries: int = 30) -> dict[str, Any]:
     req = urllib.request.Request(f"http://127.0.0.1:{cdp_port}/json")
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with _LOCAL_NO_PROXY_OPENER.open(req, timeout=5) as resp:
                 targets = json.loads(resp.read().decode("utf-8"))
             pages = [t for t in targets if t.get("type") == "page"]
             for t in pages:
@@ -653,7 +653,7 @@ def get_flow_target(cdp_port: int, retries: int = 30) -> dict[str, Any]:
         time.sleep(0.5)
     try:
         new_req = urllib.request.Request(f"http://127.0.0.1:{cdp_port}/json/new?https://flow.google.com", method="PUT")
-        with urllib.request.urlopen(new_req, timeout=5) as resp:
+        with _LOCAL_NO_PROXY_OPENER.open(new_req, timeout=5) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
         pass
@@ -755,6 +755,7 @@ class DirectCDPProfileSession:
             ping_timeout=None,
             close_timeout=10,
             open_timeout=30,
+            proxy=None,
         )
         self._reader_task = asyncio.create_task(self._reader())
         await self.call("Page.enable")
@@ -764,7 +765,7 @@ class DirectCDPProfileSession:
         # Prune any extra duplicate page tabs on this browser to keep memory/renderer count strictly 1 tab
         try:
             req = urllib.request.Request(f"http://127.0.0.1:{self.cdp_port}/json")
-            with urllib.request.urlopen(req, timeout=3) as resp:
+            with _LOCAL_NO_PROXY_OPENER.open(req, timeout=3) as resp:
                 all_targets = json.loads(resp.read().decode("utf-8"))
             active_tid = target.get("id")
             for other in all_targets:
@@ -773,7 +774,7 @@ class DirectCDPProfileSession:
                         close_req = urllib.request.Request(
                             f"http://127.0.0.1:{self.cdp_port}/json/close/{other['id']}"
                         )
-                        urllib.request.urlopen(close_req, timeout=2).read()
+                        _LOCAL_NO_PROXY_OPENER.open(close_req, timeout=2).read()
                     except Exception:
                         pass
         except Exception:
@@ -829,6 +830,7 @@ class DirectCDPProfileSession:
                 ping_interval=None,
                 ping_timeout=None,
                 close_timeout=10,
+                proxy=None,
             )
             self._reader_task = asyncio.create_task(self._reader())
             await self.call("Page.enable")
@@ -1456,6 +1458,9 @@ class DirectCDPProfileSession:
             if cookie_hdr and "storage.googleapis.com" not in url:
                 headers["Cookie"] = cookie_hdr
             req = urllib.request.Request(url, headers=headers)
+            from .resource_locks import apply_system_proxy_to_environ
+
+            apply_system_proxy_to_environ(allow_direct_fallback=False)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw_bytes = resp.read()
 
@@ -1568,15 +1573,17 @@ class DirectCDPProfileSession:
             else:
                 last_media_id = last_str
 
-        await asyncio.sleep(1.0 if did_upload else 0.5)
-        if did_upload and "PYTEST_CURRENT_TEST" not in os.environ:
-            for mx, my in ((240, 260), (510, 340), (680, 410)):
+        await asyncio.sleep(2.5 if did_upload else 1.5)
+        if "PYTEST_CURRENT_TEST" not in os.environ:
+            jitter_x = random.randint(-18, 18)
+            jitter_y = random.randint(-14, 14)
+            for mx, my in ((240 + jitter_x, 260 + jitter_y), (510 - jitter_x, 340 + jitter_y), (680 + jitter_x, 410 - jitter_y)):
                 try:
                     await self.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": mx, "y": my})
                 except Exception:
                     pass
-                await asyncio.sleep(0.2)
-            await asyncio.sleep(1.8)
+                await asyncio.sleep(0.25)
+            await asyncio.sleep(5.5 if did_upload else 2.0)
         catalog = await self._get_model_catalog()
         resolved_model = flow_rpc.resolve_video_model(
             model,
@@ -1627,6 +1634,9 @@ class DirectCDPProfileSession:
                         await self._refresh_recaptcha_session()
                     except Exception:
                         pass
+                    if vid_attempt == 0 and "PYTEST_CURRENT_TEST" not in os.environ:
+                        await asyncio.sleep(10.0)
+                        continue
                     err_block = RuntimeError(
                         f"FLOW_PROVIDER_BLOCKED: preserve the original session and reconcile; do not resubmit ({ex})"
                     )

@@ -636,6 +636,58 @@ else:
             clear_profile_unauthenticated("profile_test_22", locks_dir=locks_dir)
             self.assertFalse(is_profile_unauthenticated("profile_test_22", locks_dir=locks_dir))
 
+    def test_proxy_auto_injection_webrtc_quic_guard_and_fail_closed(self) -> None:
+        """Verify proxy normalization, WebRTC/QUIC leak guards, and fail-closed Flow port enforcement."""
+        from flow_cdp.resource_locks import resolve_system_proxy_config
+
+        proxy_env = {
+            "DISPLAY": ":0",
+            "VP_CHROME_PROXY_SERVER": "socks5h://127.0.0.1:18889",
+            "VP_SKIP_PROXY_PROBE": "1",
+        }
+        cmd, out_env = build_optimized_chrome_launch(
+            binary="/opt/google/chrome/google-chrome",
+            user_data_dir="/tmp/prof_proxy_test",
+            profile_dir="Default",
+            port=9232,
+            url="https://flow.google.com/",
+            headless=True,
+            env=proxy_env,
+        )
+        self.assertIn("--proxy-server=socks5://127.0.0.1:18889", cmd)
+        self.assertIn("--disable-quic", cmd)
+        self.assertIn("--webrtc-ip-handling-policy=disable_non_proxied_udp", cmd)
+        self.assertIn("--enforce-webrtc-ip-permission-check", cmd)
+        self.assertTrue(any(c.startswith("--proxy-bypass-list=localhost;127.0.0.1;") for c in cmd))
+        self.assertEqual(out_env.get("NO_PROXY"), out_env.get("no_proxy"))
+
+        # Find an unused closed local port to trigger deterministic TCP failure without sleeping
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            closed_port = int(s.getsockname()[1])
+
+        bad_env = {
+            "DISPLAY": ":0",
+            "VP_CHROME_PROXY_SERVER": f"http://127.0.0.1:{closed_port}",
+        }
+        with self.assertRaises(RuntimeError) as ctx:
+            build_optimized_chrome_launch(
+                binary="/opt/google/chrome/google-chrome",
+                user_data_dir="/tmp/prof_proxy_fail",
+                profile_dir="Default",
+                port=9232,
+                url="https://flow.google.com/",
+                headless=True,
+                env=bad_env,
+            )
+        self.assertIn("FLOW_PROXY_UNREACHABLE", str(ctx.exception))
+
+        # Studio ports (9226 / 9240) fall back to direct cleanly when proxy sleeps
+        self.assertIsNone(resolve_system_proxy_config(env=bad_env, port=9226))
+        self.assertIsNone(resolve_system_proxy_config(env=bad_env, port=9240))
+
 
 if __name__ == "__main__":
     unittest.main()

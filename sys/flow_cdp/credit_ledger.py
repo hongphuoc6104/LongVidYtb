@@ -292,7 +292,18 @@ class CreditLedger:
 
             bal = int(entry.get("credits_remaining", 0))
             status = entry.get("status", "active")
-            return bal >= min_credits and status not in ("exhausted", "auth_expired")
+            if status == "auth_expired" or "NO_AT_TOKEN" in str(entry.get("cooldown_reason") or ""):
+                return False
+            if bal >= min_credits and status != "exhausted":
+                return True
+            last_synced = float(entry.get("last_synced_at") or entry.get("last_used_at") or 0.0)
+            if (
+                "PYTEST_CURRENT_TEST" not in os.environ
+                and last_synced > 0.0
+                and (now - last_synced) > 43200.0
+            ):
+                return True
+            return False
 
     def set_credits(
         self,

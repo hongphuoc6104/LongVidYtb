@@ -348,6 +348,71 @@ class FlowVideoChainOrchestrator:
             logger.debug("Could not sanitize prominent-people frame %s: %s", src, exc)
             return str(src_path)
 
+    def _ensure_local_context_frame(
+        self, path_or_url: str | None, clip_id: str, tag: str
+    ) -> str | None:
+        """Download external HTTP(S) context frame URLs locally so any account can re-upload via `maseQ`."""
+        if not path_or_url:
+            return path_or_url
+        raw = str(path_or_url).strip()
+        if not raw.lower().startswith(("http://", "https://")) or Path(raw).is_file():
+            return path_or_url
+        import urllib.request
+        from sys.flow_cdp.resource_locks import apply_system_proxy_to_environ
+
+        ctx_dir = self.work_dir / "context_frames"
+        ctx_dir.mkdir(parents=True, exist_ok=True)
+        dest = ctx_dir / f"{clip_id}_{tag}.png"
+        if dest.is_file() and dest.stat().st_size > 1000:
+            return str(dest)
+        apply_system_proxy_to_environ(allow_direct_fallback=False)
+        req = urllib.request.Request(raw, headers={"User-Agent": "video-pilot"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = resp.read()
+        if len(data) < 256:
+            raise RuntimeError(f"Downloaded context frame {raw} too small ({len(data)} bytes)")
+        dest.write_bytes(data)
+        return str(dest)
+
+    @staticmethod
+    async def _connect_session(session: Any) -> None:
+        """Connect CDP session with `reload_for_guard=True` and create an owned `jHPbke` project outside pytest."""
+        reload_flag = "PYTEST_CURRENT_TEST" not in os.environ
+        try:
+            await session.connect(reload_for_guard=reload_flag)
+        except TypeError:
+            await session.connect()
+        if reload_flag and hasattr(session, "ensure_project_id"):
+            try:
+                await session.ensure_project_id(force_new=True)
+            except TypeError:
+                await session.ensure_project_id()
+
+    def _maybe_adapt_clip_to_10c_lite(
+        self, clip: VideoClipTask, p_name: str, rem: int, clip_cost: int
+    ) -> int | None:
+        """Downgrade a >=10c account below Omni cost to 10c `veo_3_1_lite` Seam instead of exhausting."""
+        with self._state_lock:
+            denied = p_name in self._tier0_veo_lite_denied_profiles
+        if rem >= clip_cost or rem < 10 or denied:
+            return None
+        logger.info(
+            "Adaptive 10c downgrade: %s live credits=%d < %d; switching %s to veo_3_1_lite Seam (10c)",
+            p_name,
+            rem,
+            clip_cost,
+            clip.clip_id,
+        )
+        if hasattr(self.credit_ledger, "rollback"):
+            self.credit_ledger.rollback(p_name, clip_cost)
+        if hasattr(self.credit_ledger, "pick_and_reserve"):
+            self.credit_ledger.pick_and_reserve(profile_id=p_name, cost=10)
+        clip.video_model = "veo_3_1_lite"
+        clip.end_frame_path = None
+        clip.duration_sec = min(8.0, float(clip.duration_sec))
+        clip.credit_cost = 10
+        return 10
+
     def _downgrade_task_to_omni_seam(
         self, task: VideoClipTask, *, force_seam: bool = False
     ) -> None:
@@ -605,6 +670,15 @@ class FlowVideoChainOrchestrator:
             from sys.flow_cdp.resource_locks import is_profile_unauthenticated
 
         all_profiles = [p for p in all_profiles if not is_profile_unauthenticated(p.get("name") or p.get("id") or "")]
+        if os.environ.get("VP_ALLOW_STUDIO_PORTS_IN_FLOW", "").strip() != "1":
+            non_studio = [
+                p
+                for p in all_profiles
+                if int(p.get("cdp_port") or p.get("port") or 0) not in {9226, 9240}
+                and str(p.get("name") or p.get("id") or "").strip() not in {"profile_5", "profile_19"}
+            ]
+            if non_studio:
+                all_profiles = non_studio
         explicit_raw = os.environ.get("VP_FLOW_PROFILES", "").strip()
         explicit_names = [x.strip() for x in explicit_raw.split(",") if x.strip()] if explicit_raw else []
         if explicit_names:
@@ -1560,8 +1634,15 @@ class FlowVideoChainOrchestrator:
             worker_queue.put_nowait(t)
 
         available_profiles: list[dict[str, Any]] = list(eligible_profiles)
+        consecutive_err7_profiles: set[str] = set()
+        host_ip_circuit_open = False
+        host_ip_circuit_err = ""
+        max_err7_profiles = int(
+            os.environ.get("VP_MAX_CONSECUTIVE_ERR7_PROFILES", str(max(18, len(eligible_profiles))))
+        )
 
         async def worker_loop(worker_idx: int) -> None:
+            nonlocal host_ip_circuit_open, host_ip_circuit_err
             if worker_idx > 0:
                 await asyncio.sleep(min(worker_idx * 0.75, 5.0))
             while not worker_queue.empty():
@@ -1570,11 +1651,18 @@ class FlowVideoChainOrchestrator:
                 except asyncio.QueueEmpty:
                     break
 
+                if host_ip_circuit_open:
+                    task.status = "failed"
+                    task.error = host_ip_circuit_err or "FLOW_HOST_IP_CIRCUIT_OPEN"
+                    self._save_manifest(tasks)
+                    worker_queue.task_done()
+                    continue
+
                 success = False
                 attempts = 0
                 port_skips = 0
 
-                while not success and attempts < self.max_retries:
+                while not success and attempts < self.max_retries and not host_ip_circuit_open:
                     attempts += 1
                     profile_cfg = None
                     wait_sec = 0.0
@@ -1714,8 +1802,9 @@ class FlowVideoChainOrchestrator:
                             min_gap_sec = 0.0 if (in_pytest or len(eligible_candidates) <= 1) else 18.0
                             # Prefer fresh (streak == 0) profile that generated/uploaded start_frame_path
                             # ONLY when tied at the Least-Used wave (clip_count <= min_clip_cnt) and rested.
+                            dispersion_pool = os.environ.get("VP_FLOW_DISPERSION_POOL", "").strip().lower() in ("1", "true", "yes")
                             matched_cand = None
-                            if task.start_frame_path:
+                            if task.start_frame_path and not dispersion_pool:
                                 start_sidecar = Path(task.start_frame_path).with_suffix(".json")
                                 if start_sidecar.is_file():
                                     try:
@@ -1809,6 +1898,7 @@ class FlowVideoChainOrchestrator:
                             available_profiles.append(profile_cfg)
                             self._profiles_used.add(p_name)
                             self._profile_block_streaks[p_name] = 0
+                            consecutive_err7_profiles.clear()
                             self._profile_clip_counts[p_name] = self._profile_clip_counts.get(p_name, 0) + 1
                             if hasattr(self.credit_ledger, "touch_used"):
                                 self.credit_ledger.touch_used(p_name)
@@ -1867,6 +1957,16 @@ class FlowVideoChainOrchestrator:
                                 self._record_profile_cooldown(p_name, cd_sec, reason=exc_str)
                                 available_profiles.append(profile_cfg)
                                 attempts = max(0, attempts - 1)  # Do not burn attempt budget on temporary provider rate limit
+                                if "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in exc_str and "TOO_MUCH_TRAFFIC" not in exc_str:
+                                    consecutive_err7_profiles.add(p_name)
+                                    if max_err7_profiles > 0 and len(consecutive_err7_profiles) >= max_err7_profiles:
+                                        host_ip_circuit_open = True
+                                        host_ip_circuit_err = (
+                                            f"FLOW_HOST_IP_CIRCUIT_OPEN: {len(consecutive_err7_profiles)} distinct profiles "
+                                            f"hit PUBLIC_ERROR_UNUSUAL_ACTIVITY ({sorted(consecutive_err7_profiles)})"
+                                        )
+                                        task.error = host_ip_circuit_err
+                                        logger.error(f"[{host_ip_circuit_err}]")
                                 if (
                                     ("TOO_MUCH_TRAFFIC" in exc_str or "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in exc_str)
                                     and (
@@ -1952,6 +2052,8 @@ class FlowVideoChainOrchestrator:
                                 for cp in all_profiles
                             )
                             self._save_manifest(tasks)
+                        if host_ip_circuit_open:
+                            break
                         if is_model_access_fallback or is_content_filter_fast_retry:
                             await asyncio.sleep(0.5)
                         elif any(
@@ -1997,6 +2099,9 @@ class FlowVideoChainOrchestrator:
         self, clip: VideoClipTask, profile_cfg: dict[str, Any] | None = None
     ) -> None:
         """Launch headless Chrome, query credits, and synthesize video clip via DirectCDP."""
+        clip.start_frame_path = self._ensure_local_context_frame(clip.start_frame_path, clip.clip_id, "start")
+        if clip.end_frame_path:
+            clip.end_frame_path = self._ensure_local_context_frame(clip.end_frame_path, clip.clip_id, "end")
         clip_cost = getattr(clip, "credit_cost", 0) or self._credit_cost_for_model(
             getattr(clip, "video_model", None) or self.spec.video_model,
             int(round(clip.duration_sec)),
@@ -2061,7 +2166,7 @@ class FlowVideoChainOrchestrator:
 
                     self._launched_ports.add(port)
                     session = DirectCDPProfileSession(profile_cfg)
-                    await session.connect()
+                    await self._connect_session(session)
 
                     warm_entry = {
                         "profile_cfg": profile_cfg,
@@ -2080,23 +2185,31 @@ class FlowVideoChainOrchestrator:
                         rem = self._sync_live_credits_to_ledger(p_name, credits_info)
                         warm_entry["credits_synced"] = True
                         if rem < clip_cost:
-                            if hasattr(self.credit_ledger, "rollback"):
-                                self.credit_ledger.rollback(p_name, clip_cost)
-                            self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
-                            await self._close_warm_port(port)
-                            raise RuntimeError(
-                                f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
-                            )
+                            adapted_cost = self._maybe_adapt_clip_to_10c_lite(clip, p_name, rem, clip_cost)
+                            if adapted_cost is not None:
+                                clip_cost = adapted_cost
+                            else:
+                                if hasattr(self.credit_ledger, "rollback"):
+                                    self.credit_ledger.rollback(p_name, clip_cost)
+                                self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
+                                await self._close_warm_port(port)
+                                raise RuntimeError(
+                                    f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
+                                )
                     else:
                         rem = self.credit_ledger.get_balance(p_name)
                         if rem < clip_cost:
-                            if hasattr(self.credit_ledger, "rollback"):
-                                self.credit_ledger.rollback(p_name, clip_cost)
-                            self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
-                            await self._close_warm_port(port)
-                            raise RuntimeError(
-                                f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
-                            )
+                            adapted_cost = self._maybe_adapt_clip_to_10c_lite(clip, p_name, rem, clip_cost)
+                            if adapted_cost is not None:
+                                clip_cost = adapted_cost
+                            else:
+                                if hasattr(self.credit_ledger, "rollback"):
+                                    self.credit_ledger.rollback(p_name, clip_cost)
+                                self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
+                                await self._close_warm_port(port)
+                                raise RuntimeError(
+                                    f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
+                                )
 
                     # Synthesize video clip with exact duration_seconds
                     start_t = time.monotonic()
@@ -2205,19 +2318,23 @@ class FlowVideoChainOrchestrator:
                         self._launched_ports.add(port)
 
                         session = DirectCDPProfileSession(profile_cfg)
-                        await session.connect()
+                        await self._connect_session(session)
                         try:
                             # Verify live credits
                             if hasattr(session, "query_credits"):
                                 credits_info = await session.query_credits()
                                 rem = self._sync_live_credits_to_ledger(p_name, credits_info)
                                 if rem < clip_cost:
-                                    if hasattr(self.credit_ledger, "rollback"):
-                                        self.credit_ledger.rollback(p_name, clip_cost)
-                                    self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
-                                    raise RuntimeError(
-                                        f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
-                                    )
+                                    adapted_cost = self._maybe_adapt_clip_to_10c_lite(clip, p_name, rem, clip_cost)
+                                    if adapted_cost is not None:
+                                        clip_cost = adapted_cost
+                                    else:
+                                        if hasattr(self.credit_ledger, "rollback"):
+                                            self.credit_ledger.rollback(p_name, clip_cost)
+                                        self.credit_ledger.mark_exhausted(p_name, reason="INSUFFICIENT_CREDITS")
+                                        raise RuntimeError(
+                                            f"Live credits ({rem}) below required cost ({clip_cost}) for {p_name}"
+                                        )
 
                             # Synthesize video clip with exact duration_seconds
                             start_t = time.monotonic()
