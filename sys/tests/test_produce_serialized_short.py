@@ -195,7 +195,9 @@ def test_synthesize_heroic_epic_score_climax_stronger_than_vacuum() -> None:
 
 
 def test_resolve_worker_count_and_kenburns_trajectories() -> None:
-    assert 6 <= resolve_worker_count("auto") <= 10
+    assert 2 <= resolve_worker_count("auto") <= 6
+    assert 2 <= resolve_worker_count("auto", stage="image") <= 6
+    assert 2 <= resolve_worker_count("auto", stage="video") <= 3
     assert resolve_worker_count("9") == 9
     assert resolve_worker_count(0) == 1
     expected_z = {
@@ -312,7 +314,7 @@ def test_run_flow_stage_b_maps_orchestrator_clip_ids_to_beat_indices(monkeypatch
             for idx, sp in enumerate(self.spec.scene_pairs):
                 cid = f"clip_{idx:03d}_{sp.id}"
                 mp = self.clips_dir / f"{cid}.mp4"
-                mp.write_bytes(b"fake-mp4-" + sp.id.encode())
+                mp.write_bytes(b"fake-mp4-" + sp.id.encode() + b"\x00" * 200_000)
                 out_clips.append({"clip_id": cid, "output_mp4_path": str(mp)})
             return {"clips": out_clips, "total_credit_cost": 120, "credits_deducted": {"profile_en17": 120}}
 
@@ -321,10 +323,76 @@ def test_run_flow_stage_b_maps_orchestrator_clip_ids_to_beat_indices(monkeypatch
 
     res = fs_mod.run_flow_stage_b(spec, spec_dir, spec_dir / "_work_short", visual_mode="hybrid_2k", max_workers=2)
     assert res["clips_count"] == 12
-    assert (spec_dir / "clips" / "clip_00.mp4").read_bytes() == b"fake-mp4-B00"
-    assert (spec_dir / "clips" / "clip_04.mp4").read_bytes() == b"fake-mp4-B04"
-    assert (spec_dir / "clips" / "clip_19.mp4").read_bytes() == b"fake-mp4-B19"
+    assert (spec_dir / "clips" / "clip_00.mp4").read_bytes().startswith(b"fake-mp4-B00")
+    assert (spec_dir / "clips" / "clip_04.mp4").read_bytes().startswith(b"fake-mp4-B04")
+    assert (spec_dir / "clips" / "clip_19.mp4").read_bytes().startswith(b"fake-mp4-B19")
     assert not (spec_dir / "clips" / "clip_02.mp4").exists()
+
+
+def test_run_flow_stage_b_rejects_undersized_clip_and_stage_a_copies_sidecar(monkeypatch, tmp_path: Path) -> None:
+    import short_engine.flow_stage as fs_mod
+    from PIL import Image
+
+    spec, _ = _make_synthetic_20_beat_v3_spec_and_timings()
+    for b in spec["beats"]:
+        b["prompt"] = f"35mm cinema prompt {b['beat_id']}"
+    spec["thumbnail_spec"] = {"prompt": "thumb"}
+    spec_dir = tmp_path / "job_ab"
+    work_root = spec_dir / "_work_short"
+    rng = np.random.default_rng(7)
+
+    class FakePool:
+        def __init__(self, **_kwargs) -> None:
+            self.tasks: list[dict] = []
+
+        def start(self) -> None:
+            pass
+
+        def submit_task(self, payload: dict, priority: int = 0) -> None:
+            self.tasks.append(payload)
+
+        def wait_completion(self, timeout: float = 0.0) -> bool:
+            for t in self.tasks:
+                raw_p = Path(t["output_path"])
+                raw_p.parent.mkdir(parents=True, exist_ok=True)
+                arr = rng.integers(0, 255, (1376, 768, 3), dtype=np.uint8)
+                Image.fromarray(arr, mode="RGB").save(raw_p, format="JPEG")
+                raw_p.with_suffix(".json").write_text(
+                    json.dumps({"forgeId": f"mid_{t['id']}", "profile_id": "profile_en18"}),
+                    encoding="utf-8",
+                )
+            return True
+
+        def shutdown(self) -> None:
+            pass
+
+    monkeypatch.setattr(fs_mod, "PersistentWorkerPool", FakePool)
+    monkeypatch.setattr(fs_mod, "_cleanup_all_chrome", lambda: None)
+
+    stage_a_res = fs_mod.run_flow_stage_a(spec, spec_dir, work_root, max_workers=4)
+    assert stage_a_res["generated_count"] == 21
+    sc0 = json.loads((spec_dir / "frames" / "beat_00.json").read_text(encoding="utf-8"))
+    assert sc0["forgeId"] == "mid_short_beat_00"
+    assert sc0["profile_id"] == "profile_en18"
+
+    class UndersizedOrchestrator:
+        def __init__(self, spec, work_dir, **_kwargs) -> None:
+            self.spec = spec
+            self.clips_dir = Path(work_dir) / "clips"
+            self.clips_dir.mkdir(parents=True, exist_ok=True)
+
+        def run(self) -> dict:
+            out_clips = []
+            for idx, sp in enumerate(self.spec.scene_pairs):
+                cid = f"clip_{idx:03d}_{sp.id}"
+                mp = self.clips_dir / f"{cid}.mp4"
+                mp.write_bytes(b"too-small")
+                out_clips.append({"clip_id": cid, "output_mp4_path": str(mp)})
+            return {"clips": out_clips, "total_credit_cost": 0, "credits_deducted": {}}
+
+    monkeypatch.setattr(fs_mod, "FlowVideoChainOrchestrator", UndersizedOrchestrator)
+    with pytest.raises(RuntimeError, match="without valid >200KB clips"):
+        fs_mod.run_flow_stage_b(spec, spec_dir, work_root, visual_mode="hybrid_2k", max_workers=3)
 
 
 def test_remote_single_pass_chunk_script_has_clean_base_prefix_and_fast_kenburns() -> None:
@@ -377,3 +445,368 @@ def test_write_short_kinetic_ass_2k_groups_phrases_cleanly(tmp_path: Path) -> No
     s_lines = [ln for ln in sliced.read_text(encoding="utf-8").splitlines() if ln.startswith("Dialogue:")]
     assert len(s_lines) == 3
     assert s_lines[0].endswith(",Đêm mùng ba") and s_lines[-1].endswith(",không một tiếng")
+
+
+def test_clear_air_exit_seams_and_beat_matched_xfade_transitions() -> None:
+    import short_engine.render_single_pass as rsp_mod
+    from channels.vn_flow_video_formulas import VN_FLOW_VIDEO_FORMULAS
+    from flow_video.motion_library import EXIT_SEAMS
+
+    # 1. Anti-smoke-spam EXIT_SEAMS check
+    dust = EXIT_SEAMS["dust_smoke_cloud"]
+    assert "fills the frame" not in dust["final_second_sentence"].lower()
+    assert "crisp focus" in dust["final_second_sentence"].lower()
+    assert "warm torch embers" in dust["final_second_sentence"].lower()
+    assert "kurosawa" in EXIT_SEAMS["edge_pass"]["final_second_sentence"].lower()
+    assert "caravaggio" in EXIT_SEAMS["dark_opening"]["final_second_sentence"].lower()
+    assert "bamboo" in EXIT_SEAMS["leaves_wipe"]["final_second_sentence"].lower()
+    assert "anamorphic" in EXIT_SEAMS["white_flash"]["final_second_sentence"].lower()
+    assert "rack-focus" in EXIT_SEAMS["final_hold"]["final_second_sentence"].lower()
+
+    # 2. Clear-air default style lock check (zero blanket mist/fog tokens)
+    skl = VN_FLOW_VIDEO_FORMULAS["su_ke_lai"]
+    for field in ("visual_style_lock", "style_description", "continuity_anchor"):
+        low = skl[field].lower()
+        assert "crisp optical clarity" in low
+        assert "river mist" not in low
+        assert "gunsmoke fog" not in low
+        assert "battlefield mist" not in low
+
+    # 3. Beat-matched xfade rotation & exact expected_frames preservation
+    spec20, tim20 = _make_synthetic_20_beat_v3_spec_and_timings()
+    seams = ("dark_opening", "edge_pass", "leaves_wipe", "white_flash", "final_hold")
+    for idx, b in enumerate(spec20["beats"]):
+        b["exit_seam"] = seams[idx % len(seams)]
+    items, chunks, tf = plan_chunked_render_timeline(spec20, tim20, visual_mode="hybrid_2k", render_mode="single_pass", require_media=False)
+    assert sum(chk["expected_frames"] for chk in chunks) == tf
+    transitions = {it["xfade_transition"] for it in items}
+    assert {"fadeblack", "smoothleft", "smoothright", "circleopen"}.issubset(transitions)
+    assert "xfade=transition={tr}:" in rsp_mod.REMOTE_SINGLE_PASS_CHUNK_SCRIPT
+    assert "xfade=transition={tr}:" in rsp_mod.REMOTE_PASS1_CHUNK_SCRIPT
+
+
+def test_run_flow_stage_a_rescues_valid_raw_staging_without_chrome(monkeypatch, tmp_path: Path) -> None:
+    import short_engine.flow_stage as fs_mod
+    from PIL import Image
+
+    spec20, _ = _make_synthetic_20_beat_v3_spec_and_timings()
+    spec20["beats"] = spec20["beats"][:1]
+    spec_dir = tmp_path / "ep_rescue"
+    work_root = spec_dir / "_work_short"
+    staging_dir = work_root / "flow_raw_staging"
+    staging_dir.mkdir(parents=True, exist_ok=True)
+
+    # Create valid large noisy RGB JPEGs (> 30KB) in flow_raw_staging
+    rng = np.random.default_rng(7)
+    arr = rng.integers(0, 255, (1376, 768, 3), dtype=np.uint8)
+    Image.fromarray(arr, mode="RGB").save(staging_dir / "short_beat_00.jpg", quality=95)
+    (staging_dir / "short_beat_00.json").write_text('{"forgeId":"f0","profile_id":"p1"}', encoding="utf-8")
+    Image.fromarray(arr, mode="RGB").save(staging_dir / "short_thumb_9x16.jpg", quality=95)
+
+    def _forbid_pool(*_a, **_kw):
+        raise AssertionError("PersistentWorkerPool should NOT start when staging assets rescue 100% of jobs")
+
+    monkeypatch.setattr(fs_mod, "PersistentWorkerPool", _forbid_pool)
+    res = fs_mod.run_flow_stage_a(spec20, spec_dir, work_root, max_workers=2)
+    assert res["status"] == "completed"
+    assert res["generated_count"] == 0
+    assert (spec_dir / "frames" / "beat_00.png").is_file()
+    assert (spec_dir / "frames" / "beat_00.json").is_file()
+    assert (spec_dir / "thumbnail_9x16.png").is_file()
+
+
+def test_stage_a_uses_beluga_zero_credit_specialists_and_falls_back_gracefully(monkeypatch, tmp_path: Path) -> None:
+    import short_engine.flow_stage as fs_mod
+    from flow_cdp.credit_ledger import CreditLedger
+    from PIL import Image
+
+    monkeypatch.delenv("VP_FLOW_PROFILES", raising=False)
+    credits_path = tmp_path / "credits.json"
+    ledger = CreditLedger(path=credits_path)
+    for pid, bal, tier, ts in (
+        ("profile_ultra", 25000, 2, 300.0),
+        ("profile_pool", 600, 1, 200.0),
+        ("profile_zero", 0, 0, 100.0),
+        ("profile_low4", 4, 0, 120.0),
+    ):
+        ledger.set_credits(pid, bal, status=("active" if bal > 0 else "exhausted"))
+        with ledger._locked_store() as data:
+            data["profiles"][pid]["paygate_tier"] = tier
+            data["profiles"][pid]["last_used_at"] = ts
+
+    configured = [
+        {"name": "profile_ultra", "cdp_port": 9270},
+        {"name": "profile_pool", "cdp_port": 9230},
+        {"name": "profile_low4", "cdp_port": 9266},
+        {"name": "profile_zero", "cdp_port": 9226},
+    ]
+
+    ordered = fs_mod._resolve_stage_a_beluga_profiles(profiles=configured, credits_path=credits_path)
+    assert [p["name"] for p in ordered] == ["profile_zero", "profile_low4", "profile_pool", "profile_ultra"]
+
+    # Fallback when CreditLedger.select_beluga_zero_credit_specialists fails
+    class BrokenLedger:
+        def __init__(self, **_kw) -> None:
+            pass
+
+        def select_beluga_zero_credit_specialists(self, **_kw):
+            raise RuntimeError("ledger unavailable")
+
+    monkeypatch.setattr(fs_mod, "CreditLedger", BrokenLedger)
+    fallback = fs_mod._resolve_stage_a_beluga_profiles(profiles=configured, credits_path=tmp_path / "missing.json")
+    assert [p["name"] for p in fallback] == [p["name"] for p in configured]
+
+    # Verify run_flow_stage_a passes specialist-ordered profiles into PersistentWorkerPool
+    seen_profiles: list[list[str]] = []
+
+    class CapturePool:
+        def __init__(self, profiles, **_kw) -> None:
+            seen_profiles.append([str(p.get("name") or p.get("id")) for p in profiles])
+            self.tasks: list[dict] = []
+
+        def start(self) -> None:
+            pass
+
+        def submit_task(self, payload: dict, priority: int = 0) -> None:
+            self.tasks.append(payload)
+
+        def wait_completion(self, timeout: float = 0.0) -> bool:
+            rng = np.random.default_rng(11)
+            for t in self.tasks:
+                raw_p = Path(t["output_path"])
+                raw_p.parent.mkdir(parents=True, exist_ok=True)
+                arr = rng.integers(0, 255, (1376, 768, 3), dtype=np.uint8)
+                Image.fromarray(arr, mode="RGB").save(raw_p, format="JPEG")
+            return True
+
+        def shutdown(self) -> None:
+            pass
+
+    monkeypatch.setattr(fs_mod, "CreditLedger", lambda path=None: CreditLedger(path=credits_path))
+    monkeypatch.setattr(fs_mod, "get_all_configured_profiles", lambda: configured)
+    monkeypatch.setattr(fs_mod, "PersistentWorkerPool", CapturePool)
+    monkeypatch.setattr(fs_mod, "_cleanup_all_chrome", lambda: None)
+
+    spec_dir = tmp_path / "stage_a_spec"
+    mini_spec = {
+        "job_id": "stage_a_specialist_job",
+        "channel_id": "su_ke_lai",
+        "thumbnail_spec": {"prompt": "thumb"},
+        "beats": [{"beat_index": 0, "beat_id": "B00", "prompt": "cinema beat 0"}],
+    }
+    res = fs_mod.run_flow_stage_a(mini_spec, spec_dir, spec_dir / "_work", max_workers=2)
+    assert res["generated_count"] == 2
+    assert seen_profiles == [["profile_zero", "profile_low4", "profile_pool", "profile_ultra"]]
+
+
+def test_chain_planner_explicit_clip_duration_and_v12_omni12_variable_gearbox(monkeypatch, tmp_path: Path) -> None:
+    import short_engine.flow_stage as fs_mod
+    from flow_cdp import flow_rpc
+    from flow_video.chain_planner import build_scene_pair_tasks, plan_tasks
+    from flow_video.models import ChainMode, ScenePairSpec, VideoChainSpec
+    from PIL import Image
+
+    # 1. Direct chain_planner explicit clip_duration_sec & duration_seconds overrides
+    sp4 = ScenePairSpec(id="p4", start_image_path="/a.png", target_duration=7.5, video_model="macaron_cookie", transition_mode="seam")
+    sp4.clip_duration_sec = 4  # type: ignore[attr-defined]
+    sp6 = ScenePairSpec(id="p6", start_image_path="/a.png", end_image_path="/b.png", target_duration=3.0, video_model="omni_flash", transition_mode="frame_link")
+    sp6.clip_duration_sec = 6  # type: ignore[attr-defined]
+    sp8 = ScenePairSpec(id="p8", start_image_path="/b.png", target_duration=4.0, video_model="omni_flash", transition_mode="seam")
+    sp8.duration_seconds = 8  # type: ignore[attr-defined]
+    sp10 = ScenePairSpec(id="p10", start_image_path="/c.png", end_image_path="/d.png", target_duration=5.0, video_model="omni_flash", transition_mode="frame_link")
+    sp10.duration_seconds = 10  # type: ignore[attr-defined]
+
+    direct_tasks = build_scene_pair_tasks([sp4, sp6, sp8, sp10], work_dir=tmp_path, aspect="9:16", video_model="omni_flash")
+    assert [(t.duration_seconds, t.credit_cost) for t in direct_tasks] == [(4, 12), (6, 18), (8, 24), (10, 30)]
+
+    chain_spec_direct = VideoChainSpec(job_id="direct_plan", mode=ChainMode.SCENE_PAIRS, aspect="9:16", video_model="omni_flash", scene_pairs=[sp4, sp6, sp8, sp10])
+    planned_direct = plan_tasks(chain_spec_direct, work_dir=tmp_path)
+    assert [(t.duration_seconds, t.credit_cost) for t in planned_direct] == [(4, 12), (6, 18), (8, 24), (10, 30)]
+
+    # 2. Stage B V12 Omni 1.2 Flash 4s/6s/8s/10s variable gearbox routing
+    spec_dir = tmp_path / "v12_gearbox"
+    frames_dir = spec_dir / "frames"
+    frames_dir.mkdir(parents=True)
+    rng = np.random.default_rng(19)
+    beats = [
+        {"beat_index": 0, "beat_id": "B00", "duration_sec": 3.8, "transition_mode": "seam", "asset_mode_override": "flow_video"},
+        {"beat_index": 1, "beat_id": "B01", "duration_sec": 4.6, "transition_mode": "frame_link", "end_beat_id": "B02", "asset_mode_override": "flow_video"},
+        {"beat_index": 2, "beat_id": "B02", "duration_sec": 7.5, "transition_mode": "seam", "asset_mode_override": "flow_video"},
+        {"beat_index": 3, "beat_id": "B03", "duration_sec": 8.9, "transition_mode": "frame_link", "end_beat_id": "B04", "asset_mode_override": "flow_video"},
+        {"beat_index": 4, "beat_id": "B04", "duration_sec": 5.5, "clip_duration_sec": 4, "transition_mode": "seam", "asset_mode_override": "flow_video"},
+        {"beat_index": 5, "beat_id": "B05", "duration_sec": 6.0, "video_model": "veo_3_1_lite", "transition_mode": "seam", "asset_mode_override": "flow_video"},
+    ]
+    for b in beats:
+        arr = rng.integers(0, 255, (1920, 1080, 3), dtype=np.uint8)
+        Image.fromarray(arr, mode="RGB").save(frames_dir / f"beat_{b['beat_index']:02d}.png")
+
+    v12_spec = {
+        "job_id": "v12_gearbox_test",
+        "channel_id": "su_ke_lai",
+        "schema_version": "v12.0",
+        "v12_omni12_gearbox": True,
+        "beats": beats,
+    }
+    captured_tasks: list = []
+
+    class InspectOrchestrator:
+        def __init__(self, spec, work_dir, **_kwargs) -> None:
+            self.spec = spec
+            self.work_dir = Path(work_dir)
+            self.clips_dir = self.work_dir / "clips"
+            self.clips_dir.mkdir(parents=True, exist_ok=True)
+
+        def run(self) -> dict:
+            tasks = plan_tasks(self.spec, work_dir=self.work_dir)
+            captured_tasks.extend(tasks)
+            out_clips = []
+            for t in tasks:
+                mp = Path(t.output_mp4_path)
+                mp.parent.mkdir(parents=True, exist_ok=True)
+                mp.write_bytes(b"fake-v12-" + t.clip_id.encode() + b"\x00" * 210_000)
+                out_clips.append({"clip_id": t.clip_id, "output_mp4_path": str(mp)})
+            return {"clips": out_clips, "total_credit_cost": sum(t.credit_cost for t in tasks), "credits_deducted": {}}
+
+    monkeypatch.setattr(fs_mod, "FlowVideoChainOrchestrator", InspectOrchestrator)
+    monkeypatch.setattr(fs_mod, "_cleanup_all_chrome", lambda: None)
+
+    res = fs_mod.run_flow_stage_b(v12_spec, spec_dir, spec_dir / "_work", visual_mode="hybrid_2k", max_workers=2)
+    assert res["clips_count"] == 6
+    assert res["total_credit_cost"] == 12 + 18 + 24 + 30 + 12 + 10
+    assert [(t.video_model, t.duration_seconds, t.credit_cost, bool(t.end_frame_path)) for t in captured_tasks] == [
+        ("omni_flash", 4, 12, False),
+        ("omni_flash", 6, 18, True),
+        ("omni_flash", 8, 24, False),
+        ("omni_flash", 10, 30, True),
+        ("omni_flash", 4, 12, False),
+        ("veo_3_1_lite", 8, 10, False),
+    ]
+    resolved_rpc = [
+        flow_rpc.resolve_video_model(
+            t.video_model,
+            aspect="9:16",
+            duration_seconds=t.duration_seconds,
+            has_start_frame=True,
+            has_end_frame=bool(t.end_frame_path),
+        )
+        for t in captured_tasks[:5]
+    ]
+    assert resolved_rpc == [
+        "macaron_cookie_i2v_4s",
+        "macaron_cookie_i2v_fl_6s",
+        "macaron_cookie_i2v_8s",
+        "macaron_cookie_i2v_fl_10s",
+        "macaron_cookie_i2v_4s",
+    ]
+
+
+def test_run_flow_stage_b_splits_10s_unbroken_oner_group_across_two_beats(monkeypatch, tmp_path: Path) -> None:
+    import subprocess
+
+    import short_engine.flow_stage as fs_mod
+    from flow_cdp import flow_rpc
+    from flow_video.chain_planner import plan_tasks
+    from PIL import Image
+
+    spec_dir = tmp_path / "v12_oner_job"
+    frames_dir = spec_dir / "frames"
+    frames_dir.mkdir(parents=True)
+    rng = np.random.default_rng(23)
+
+    beats = [
+        {"beat_index": 0, "beat_id": "B00", "duration_sec": 3.6, "transition_mode": "seam", "motion_prompt": "hook push in"},
+        {"beat_index": 1, "beat_id": "B01", "duration_sec": 4.6, "transition_mode": "seam", "oner_group_id": "tam_diep_steadicam", "motion_prompt": "steadicam enters Tam Diep pass"},
+        {"beat_index": 2, "beat_id": "B02", "duration_sec": 4.8, "transition_mode": "seam", "oner_group_id": "tam_diep_steadicam", "motion_prompt": "steadicam sweeps past torchlit infantry"},
+        {"beat_index": 3, "beat_id": "B03", "duration_sec": 4.4, "transition_mode": "frame_link", "oner_group_id": "underwater_dive", "motion_prompt": "camera dives into river"},
+        {"beat_index": 4, "beat_id": "B04", "duration_sec": 4.9, "transition_mode": "frame_link", "end_beat_id": "B05", "oner_group_id": "underwater_dive", "motion_prompt": "camera reveals iron-tipped stakes underwater"},
+        {"beat_index": 5, "beat_id": "B05", "duration_sec": 7.1, "transition_mode": "seam", "motion_prompt": "hero wide reveal"},
+    ]
+    for b in beats:
+        arr = rng.integers(0, 255, (1920, 1080, 3), dtype=np.uint8)
+        Image.fromarray(arr, mode="RGB").save(frames_dir / f"beat_{b['beat_index']:02d}.png")
+
+    oner_spec = {
+        "job_id": "v12_oner_split_test",
+        "channel_id": "su_ke_lai",
+        "schema_version": "v12.0",
+        "beats": beats,
+    }
+    captured_tasks: list = []
+
+    def _make_high_entropy_mp4(dst: Path, duration_sec: float) -> None:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", f"testsrc2=size=540x960:rate=24:duration={duration_sec}",
+                "-vf", "noise=alls=28:allf=t+u",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p",
+                str(dst),
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    class OnerFakeOrchestrator:
+        def __init__(self, spec, work_dir, **_kwargs) -> None:
+            self.spec = spec
+            self.work_dir = Path(work_dir)
+
+        def run(self) -> dict:
+            tasks = plan_tasks(self.spec, work_dir=self.work_dir)
+            captured_tasks.extend(tasks)
+            out_clips = []
+            for t in tasks:
+                mp = Path(t.output_mp4_path)
+                if t.duration_seconds == 10:
+                    _make_high_entropy_mp4(mp, 10.0)
+                else:
+                    mp.parent.mkdir(parents=True, exist_ok=True)
+                    mp.write_bytes(b"fake-single-" + t.clip_id.encode() + b"\x00" * 220_000)
+                out_clips.append({"clip_id": t.clip_id, "output_mp4_path": str(mp)})
+            return {"clips": out_clips, "total_credit_cost": sum(t.credit_cost for t in tasks), "credits_deducted": {}}
+
+    monkeypatch.setattr(fs_mod, "FlowVideoChainOrchestrator", OnerFakeOrchestrator)
+    monkeypatch.setattr(fs_mod, "_cleanup_all_chrome", lambda: None)
+
+    res = fs_mod.run_flow_stage_b(oner_spec, spec_dir, spec_dir / "_work", visual_mode="hybrid_2k", max_workers=2)
+    # 6 beats covered by only 4 RPC tasks (2 single + 2 shared 10s oners)
+    assert res["clips_count"] == 4
+    assert res["oner_pairs_split"] == 2
+    assert len(captured_tasks) == 4
+    assert [(t.video_model, t.duration_seconds, t.credit_cost) for t in captured_tasks] == [
+        ("omni_flash", 4, 12),
+        ("omni_flash", 10, 30),
+        ("omni_flash", 10, 30),
+        ("omni_flash", 8, 24),
+    ]
+
+    # Oner 1 (B01+B02): seam 10s (macaron_cookie_i2v_10s), start=B01, no end frame
+    t_oner1 = captured_tasks[1]
+    assert Path(t_oner1.start_frame_path).name == "beat_01.png"
+    assert t_oner1.end_frame_path is None
+    assert (
+        flow_rpc.resolve_video_model(t_oner1.video_model, aspect="9:16", duration_seconds=t_oner1.duration_seconds, has_start_frame=True, has_end_frame=False)
+        == "macaron_cookie_i2v_10s"
+    )
+
+    # Oner 2 (B03+B04): frame_link 10s (macaron_cookie_i2v_fl_10s), start=B03, end=B05
+    t_oner2 = captured_tasks[2]
+    assert Path(t_oner2.start_frame_path).name == "beat_03.png"
+    assert t_oner2.end_frame_path is not None and Path(t_oner2.end_frame_path).name == "beat_05.png"
+    assert (
+        flow_rpc.resolve_video_model(t_oner2.video_model, aspect="9:16", duration_seconds=t_oner2.duration_seconds, has_start_frame=True, has_end_frame=True)
+        == "macaron_cookie_i2v_fl_10s"
+    )
+
+    # Verify all 6 beat clips exist, >200KB, and split durations match t = dur(B01)=4.6s and t = dur(B03)=4.4s
+    for idx in range(6):
+        cp = spec_dir / "clips" / f"clip_{idx:02d}.mp4"
+        assert cp.is_file() and cp.stat().st_size > 200_000, f"{cp.name} invalid"
+
+    d1 = fs_mod._probe_mp4_duration_sec(spec_dir / "clips" / "clip_01.mp4")
+    d2 = fs_mod._probe_mp4_duration_sec(spec_dir / "clips" / "clip_02.mp4")
+    d3 = fs_mod._probe_mp4_duration_sec(spec_dir / "clips" / "clip_03.mp4")
+    d4 = fs_mod._probe_mp4_duration_sec(spec_dir / "clips" / "clip_04.mp4")
+    assert 4.4 <= d1 <= 4.8 and 5.1 <= d2 <= 5.6
+    assert 4.2 <= d3 <= 4.6 and 5.3 <= d4 <= 5.8
