@@ -35,7 +35,23 @@ from tools.vn_text_normalizer import detect_unnormalized_tokens
 from visual_pacing import check_see_say_beat_density
 from voice_prosody import BASELINE_LUFS, DYNAMIC_MICRO_GAIN_DB, resolve_delivery_profile, split_text_with_pauses
 
-from . import ROOT_DIR, SYS_DIR, TARGET_SR, VIETSUB_FONT_SIZE, measure_ebur128, select_idle_colab_accounts
+from short_engine.archetype_packs import default_bgm_plan_for_channel
+from short_engine.neural_soundstage_v5 import (
+    build_v5_cinema_soundstage_mix,
+    build_v6_veo_native_soundstage_mix,
+    build_v7_model_twin_soundstage_mix,
+)
+from short_engine.vn_phrase_grouper import group_words_into_vn_phrases
+
+from . import (
+    ROOT_DIR,
+    SYS_DIR,
+    TARGET_SR,
+    VIETSUB_FONT_SIZE,
+    is_viral_v7_spec,
+    measure_ebur128,
+    select_idle_colab_accounts,
+)
 
 logger = logging.getLogger("produce_serialized_short.audio_epic")
 
@@ -43,8 +59,37 @@ MIN_BEAT_DURATION_SEC = 1.60
 MAX_BEAT_DURATION_SEC = 5.65
 MIN_TOTAL_DURATION_SEC = 95.0
 MAX_TOTAL_DURATION_SEC = 175.0
+FORMAT_DURATION_BOUNDS: dict[str, tuple[float, float]] = {
+    "viral_fast_loop_short": (52.0, 75.0),
+    "serialized_detail_short": (90.0, 175.0),
+    "short_9x16": (44.0, 62.0),
+    "v7_model_twin_short": (64.0, 115.0),
+}
 ATEMPO_MIN = 1.04
 ATEMPO_MAX = 1.38
+
+
+def resolve_short_format_profile(short_spec: dict[str, Any], explicit_profile: str | None = None) -> str:
+    """Resolve Short format profile (`viral_fast_loop_short`, `serialized_detail_short`, `short_9x16`, `v7_model_twin_short`)."""
+    explicit = str(explicit_profile or "").strip()
+    if explicit and explicit != "auto":
+        return explicit
+    for key in ("format_profile", "mode"):
+        candidate = str(short_spec.get(key) or "").strip()
+        if candidate in FORMAT_DURATION_BOUNDS:
+            return candidate
+    if is_viral_v7_spec(short_spec):
+        return "v7_model_twin_short"
+    if len(short_spec.get("beats") or []) <= 16:
+        return "viral_fast_loop_short"
+    return "serialized_detail_short"
+
+
+def resolve_short_duration_bounds(format_profile: str, *, viral_v7: bool = False) -> tuple[float, float]:
+    """Return `(min_total_duration_sec, max_total_duration_sec)` for a Short format profile."""
+    if viral_v7 and format_profile == "serialized_detail_short":
+        return (68.0, 175.0)
+    return FORMAT_DURATION_BOUNDS.get(format_profile, (MIN_TOTAL_DURATION_SEC, MAX_TOTAL_DURATION_SEC))
 KINETIC_RED_ASS = "&H00303BFF"
 KINETIC_YELLOW_ASS = "&H0000E6FF"
 
@@ -252,7 +297,7 @@ def _run_colab_tts_shards(missing_items: list[dict[str, Any]], *, channel_id: st
     if not missing_items:
         return
     session_name = f"vp-tts-{channel_id[:16]}"
-    pool_accounts = select_idle_colab_accounts(session_name, max_accounts=max(4, max_workers + 1), min_seconds=450.0)
+    pool_accounts = select_idle_colab_accounts(session_name, max_accounts=max(10, max_workers * 3), min_seconds=450.0)
     if not pool_accounts:
         raise RuntimeError("No healthy idle Colab T4 accounts available for TTS")
     worker_count = max(1, min(max_workers, len(pool_accounts), len(missing_items)))
@@ -354,7 +399,9 @@ def _beat_voice_params(beat: dict[str, Any]) -> dict[str, Any]:
     if isinstance(vp, dict) and vp:
         merged = dict(ssot)
         merged.update(vp)
-        if mode_key in DYNAMIC_MICRO_GAIN_DB:
+        if vp.get("micro_gain_db_override") is not None:
+            merged["micro_gain_db"] = float(vp["micro_gain_db_override"])
+        elif mode_key in DYNAMIC_MICRO_GAIN_DB:
             merged["micro_gain_db"] = float(DYNAMIC_MICRO_GAIN_DB[mode_key])
         return merged
     return ssot
@@ -565,10 +612,10 @@ def synthesize_heroic_epic_score(measured_beats: list[dict[str, Any]], short_spe
                 _war_drum(float(t), gain=0.36, pitch_hz=74.0)
         elif sec == "act2_3":
             is_whisper = deliv == "tense_whisper"
-            _brass_pad(t0, t1, (73.42, 110.00, 174.61) if idx_s % 2 == 0 else (65.41, 110.00, 164.81), gain=0.14 if is_whisper else 0.24, bright=0.18 if is_whisper else 0.25, cutoff_hz=420.0)
+            _brass_pad(t0, t1, (73.42, 110.00, 174.61) if idx_s % 2 == 0 else (65.41, 110.00, 164.81), gain=0.10 if is_whisper else 0.21, bright=0.16 if is_whisper else 0.24, cutoff_hz=420.0)
             prog = float(np.clip((t0 - t23_0) / t23_span, 0.0, 1.0))
             step = 60.0 / (88.0 + 20.0 * prog)
-            drum_scale = 0.50 if is_whisper else 1.0
+            drum_scale = 0.42 if is_whisper else 0.90
             for k_step, t in enumerate(np.arange(t0, max(t0, t1 - 0.08), step)):
                 _war_drum(float(t), gain=(0.40 if k_step % 2 == 0 else 0.25) * drum_scale, pitch_hz=80.0 if k_step % 2 == 0 else 96.0)
             if not is_whisper and (role in ("twist", "strategy", "mechanism") or deliv in ("urgent_escalation", "tactical_breakdown") or prog > 0.65):
@@ -622,11 +669,14 @@ def synthesize_heroic_epic_score(measured_beats: list[dict[str, Any]], short_spe
             climax_idx += 1
         elif sec == "act5_proud":
             is_last = idx_s == len(sections) - 1
-            _brass_pad(t0, t1, proud_chords[-1] if is_last else proud_chords[proud_idx % len(proud_chords)], gain=0.40, bright=0.40, cutoff_hz=720.0)
+            is_reflective = deliv == "reflective_lesson"
+            pad_g = 0.28 if is_reflective else 0.40
+            drum_s = 0.72 if is_reflective else 1.0
+            _brass_pad(t0, t1, proud_chords[-1] if is_last else proud_chords[proud_idx % len(proud_chords)], gain=pad_g, bright=0.34 if is_reflective else 0.40, cutoff_hz=680.0 if is_reflective else 720.0)
             for k_step, t in enumerate(np.arange(t0, max(t0, t1 - 0.18), 60.0 / 92.0)):
-                _war_drum(float(t), gain=0.54 if k_step % 2 == 0 else 0.34, pitch_hz=76.0)
+                _war_drum(float(t), gain=(0.54 if k_step % 2 == 0 else 0.34) * drum_s, pitch_hz=76.0)
                 if k_step == 0:
-                    _bronze_drum(float(t), gain=0.40)
+                    _bronze_drum(float(t), gain=0.40 * drum_s)
             if is_last:
                 _war_drum(max(t0, t1 - 0.16), gain=0.90, pitch_hz=66.0, punch=1.5)
                 _bronze_drum(max(t0, t1 - 0.16), gain=0.68)
@@ -650,7 +700,10 @@ def _build_bgm_and_sfx_bed(voice_buf: np.ndarray, measured_beats: list[dict[str,
     voice_active_rms = _compute_active_speech_rms(voice_buf)
     voice_active_db = 20.0 * math.log10(max(1e-8, voice_active_rms))
     ensure_warehouse_audio_assets()
-    bgm_plan, by_id = dict(short_spec.get("bgm_plan") or {}), {str(b["beat_id"]): b for b in measured_beats}
+    raw_bgm_plan = dict(short_spec.get("bgm_plan") or {})
+    if not raw_bgm_plan and short_spec.get("channel_id"):
+        raw_bgm_plan = default_bgm_plan_for_channel(str(short_spec["channel_id"]), measured_beats)
+    bgm_plan, by_id = raw_bgm_plan, {str(b["beat_id"]): b for b in measured_beats}
     vac_spec = bgm_plan.get("silence_vacuum") or {}
     vac_bid = str(vac_spec.get("beat_id") or "")
     vb = by_id.get(vac_bid) if vac_bid else None
@@ -707,14 +760,20 @@ def _build_bgm_and_sfx_bed(voice_buf: np.ndarray, measured_beats: list[dict[str,
             continue
         mb, eb, stem_name = by_id[bid], est_by_id[bid], str(cue["stem"])
         est_dur = max(0.1, float(eb.get("duration_sec") or eb.get("duration") or 4.0))
-        if cue.get("is_bespoke") or cue.get("bespoke_sfx_spec"):
+        catalog_path = SFX_DIR / stem_name
+        if cue.get("is_bespoke") or cue.get("bespoke_sfx_spec") or not catalog_path.is_file():
             if stem_name not in bespoke_cache:
-                b_out = work_dir / stem_name
-                synthesize_bespoke_topic_sfx(dict(cue.get("bespoke_sfx_spec") or {"profile": "historical_resonance", "topic": stem_name, "freq_hz": 118.0, "dur": 1.65}), output_path=b_out)
+                b_out = work_dir / Path(stem_name).name
+                if not catalog_path.is_file() and not (cue.get("is_bespoke") or cue.get("bespoke_sfx_spec")):
+                    logger.warning("SFX stem %s missing in %s; auto-synthesizing bespoke WAV", stem_name, SFX_DIR)
+                synthesize_bespoke_topic_sfx(
+                    dict(cue.get("bespoke_sfx_spec") or {"profile": "historical_resonance", "topic": stem_name, "freq_hz": 118.0, "dur": 1.65}),
+                    output_path=b_out,
+                )
                 bespoke_cache[stem_name] = b_out
             stem_path = bespoke_cache[stem_name]
         else:
-            stem_path = SFX_DIR / stem_name
+            stem_path = catalog_path
         if not stem_path.is_file():
             raise FileNotFoundError(f"Missing SFX stem: {stem_path}")
         stem = _ensure_stereo(_read_wav_stereo(stem_path, target_sr=TARGET_SR))
@@ -880,6 +939,261 @@ def write_short_kinetic_ass_2k(words: list[dict[str, Any]], total_duration: floa
     return out_ass
 
 
+V5_KARAOKE_IVORY_ASS = "&H00F5FDFF"
+V5_KARAOKE_IVORY_TAG = "&HF5FDFF&"
+V5_KARAOKE_GOLD_TAG = "&H3BD4FF&"
+V5_KARAOKE_EMBER_TAG = "&H2F7AFF&"
+
+V7_GOLD_TAG = "&H52D8FF&"
+V7_AMBER_TAG = "&H2F7AFF&"
+V7_IVORY_TAG = "&HF5FDFF&"
+
+_V7_NUMBER_AND_UNIT_WORDS: frozenset[str] = frozenset({
+    "không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười",
+    "mươi", "trăm", "nghìn", "ngàn", "vạn", "triệu", "tỷ", "chục", "đôi", "nửa",
+    "thứ", "thế", "kỷ", "giờ", "khắc", "phút", "giây", "tháng",
+})
+_V7_HIGH_STAKES_WORDS: frozenset[str] = frozenset({
+    "đánh", "giết", "hủy", "diệt", "đốt", "cháy", "chìm", "sụp", "vỡ", "đâm",
+    "chặt", "chém", "phục", "kích", "vây", "bẫy", "mưu", "kế", "thắng", "thua",
+    "chết", "máu", "lửa", "cọc", "gươm", "đao", "tên", "pháo", "nỏ", "phản",
+    "cướp", "rút", "tràn", "xé", "nát", "sấm", "sét", "tử", "sinh", "độc",
+    "chiếm", "phá", "công", "thủ", "nhử", "trói", "giam", "khống", "chế", "bùng",
+    "nổ", "đổ", "chiến", "binh", "tướng", "giặc", "địch", "thuyền", "quân",
+    "thủy", "triều", "đại", "sống", "thật", "bí", "mật", "sai", "lầm", "tan",
+    "kill", "die", "burn", "sink", "trap", "crush", "win", "lost", "blood",
+    "fire", "strike", "destroy", "collapse", "ambush", "battle", "war", "never",
+    "secret", "truth", "death",
+})
+
+
+def _classify_v7_power_word(tok: str) -> str | None:
+    """Return ASS color tag (`&H52D8FF&` gold for numbers/counts, `&H2F7AFF&` amber for action words)."""
+    clean = re.sub(r"[^A-Za-zÀ-ỹ0-9]", "", tok or "").lower()
+    if not clean:
+        return None
+    if re.search(r"\d", clean) or clean in _V7_NUMBER_AND_UNIT_WORDS:
+        return V7_GOLD_TAG
+    if clean in _V7_HIGH_STAKES_WORDS:
+        return V7_AMBER_TAG
+    return None
+
+
+def _resolve_v7_soundstage_mode(short_spec: dict[str, Any]) -> str:
+    bgm_mode = str((short_spec.get("bgm_plan") or {}).get("mode") or "").strip()
+    if bgm_mode:
+        return bgm_mode
+    return "v7_model_twin_soundstage" if is_viral_v7_spec(short_spec) else ""
+
+
+def write_short_v7_kinetic_cinema_ass_2k(
+    words: list[dict[str, Any]],
+    total_duration: float,
+    out_ass: Path,
+    *,
+    margin_v: int = 660,
+    font_size: int = 118,
+    font_name: str = "Be Vietnam Pro ExtraBold",
+    min_phrase_dur: float = 0.40,
+) -> Path:
+    """Write 2K V7 Model-Twin kinetic cinema ASS subtitles with >=0.40s floor and power-word contrast."""
+    ass_lines = [
+        "[Script Info]", "ScriptType: v4.00+", "PlayResX: 1440", "PlayResY: 2560", "WrapStyle: 2", "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: V7Cinema,{font_name},{font_size},{V5_KARAOKE_IVORY_ASS},{V5_KARAOKE_IVORY_ASS},&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,10,6,2,64,64,{int(margin_v)},1",
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+
+    phrases = group_words_into_vn_phrases(words, min_duration_sec=min_phrase_dur)
+    # Second pass: collapse any remaining sub-0.40s slot where next phrase starts before ws + 0.40s
+    merged_phrases: list[dict[str, Any]] = []
+    i = 0
+    while i < len(phrases):
+        cur = dict(phrases[i], words=list(phrases[i]["words"]))
+        while i + 1 < len(phrases):
+            ws = max(0.0, float(cur["start"]))
+            next_ws = float(phrases[i + 1]["start"])
+            natural_dur = float(cur["end"]) - ws
+            max_avail = next_ws - ws
+            if (natural_dur < min_phrase_dur and max_avail < min_phrase_dur) or max_avail < min_phrase_dur:
+                nxt = phrases[i + 1]
+                cur["words"].extend(nxt["words"])
+                cur["text"] = " ".join(x["_clean"] for x in cur["words"])
+                cur["end"] = float(cur["words"][-1]["end"])
+                cur["seg_end"] = float(cur["words"][-1].get("seg_end", cur["end"]))
+                cur["emphatic"] = bool(cur.get("emphatic")) or bool(nxt.get("emphatic"))
+                i += 1
+                continue
+            break
+        merged_phrases.append(cur)
+        i += 1
+
+    # Handle final phrase if shorter than min_phrase_dur and has a previous phrase
+    if len(merged_phrases) >= 2:
+        last_p = merged_phrases[-1]
+        if (min(total_duration, float(last_p["seg_end"]) + 0.05) - float(last_p["start"])) < (min_phrase_dur - 1e-6):
+            prev_p = merged_phrases[-2]
+            prev_p["words"].extend(last_p["words"])
+            prev_p["text"] = " ".join(x["_clean"] for x in prev_p["words"])
+            prev_p["end"] = float(prev_p["words"][-1]["end"])
+            prev_p["seg_end"] = float(prev_p["words"][-1].get("seg_end", prev_p["end"]))
+            prev_p["emphatic"] = bool(prev_p.get("emphatic")) or bool(last_p.get("emphatic"))
+            merged_phrases.pop()
+
+    for idx, ph in enumerate(merged_phrases):
+        ws = max(0.0, float(ph["start"]))
+        we = float(ph["end"])
+        se = float(ph.get("seg_end", total_duration))
+        if idx + 1 < len(merged_phrases):
+            next_ws = float(merged_phrases[idx + 1]["start"])
+            we = min(next_ws, max(we + 0.08, min(se + 0.08, ws + min_phrase_dur)))
+            if we - ws < min_phrase_dur and next_ws - ws >= min_phrase_dur:
+                we = ws + min_phrase_dur
+        else:
+            we = min(total_duration, max(we + 0.08, min(total_duration, ws + min_phrase_dur)))
+        we = min(total_duration, we)
+        if we <= ws + 0.02:
+            we = min(total_duration, ws + 0.05)
+
+        pop_tag = r"{\fscx114\fscy114\t(0,80,\fscx100\fscy100)}"
+        tokens_parts: list[str] = [pop_tag]
+        phrase_words = ph.get("words") or []
+        for wi, w_item in enumerate(phrase_words):
+            tok_txt = str(w_item.get("_clean") or w_item.get("word") or "").strip()
+            if not tok_txt:
+                continue
+            sep = " " if wi < len(phrase_words) - 1 else ""
+            pw_color = _classify_v7_power_word(tok_txt)
+            if pw_color is None and ph.get("emphatic") and wi == len(phrase_words) - 1:
+                pw_color = V7_AMBER_TAG
+            if pw_color is not None:
+                tokens_parts.append(f"{{\\c{pw_color}}}{tok_txt}{{\\c{V7_IVORY_TAG}}}{sep}")
+            else:
+                t0_ms = max(0, int(round((float(w_item["start"]) - ws) * 1000.0)))
+                t1_ms = max(t0_ms + 30, int(round((float(w_item["end"]) - ws) * 1000.0)))
+                tokens_parts.append(
+                    f"{{\\c{V7_IVORY_TAG}"
+                    f"\\t({t0_ms},{min(t1_ms, t0_ms + 25)},\\c{V7_GOLD_TAG})"
+                    f"\\t({t1_ms},{t1_ms + 25},\\c{V7_IVORY_TAG})}}{tok_txt}{sep}"
+                )
+        rendered_text = "".join(tokens_parts).strip()
+        if rendered_text:
+            ass_lines.append(f"Dialogue: 0,{_fmt_ass_ts(ws)},{_fmt_ass_ts(we)},V7Cinema,,0,0,0,,{rendered_text}")
+
+    out_ass.parent.mkdir(parents=True, exist_ok=True)
+    out_ass.write_text("\n".join(ass_lines) + "\n", encoding="utf-8")
+    return out_ass
+
+
+def write_short_v5_karaoke_ass_2k(
+    words: list[dict[str, Any]],
+    total_duration: float,
+    out_ass: Path,
+    *,
+    margin_v: int = 660,
+    font_size: int = 118,
+    font_name: str = "Be Vietnam Pro ExtraBold",
+) -> Path:
+    """Write 2K V5 compound-safe 2-tone active-word Karaoke Pop ASS subtitles."""
+    ass_lines = [
+        "[Script Info]", "ScriptType: v4.00+", "PlayResX: 1440", "PlayResY: 2560", "WrapStyle: 2", "ScaledBorderAndShadow: yes", "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: V5Ivory,{font_name},{font_size},{V5_KARAOKE_IVORY_ASS},{V5_KARAOKE_IVORY_ASS},&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,10,6,2,64,64,{int(margin_v)},1",
+        "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    phrases = group_words_into_vn_phrases(words)
+    for idx, ph in enumerate(phrases):
+        ws = max(0.0, float(ph["start"]))
+        we = float(ph["end"])
+        se = float(ph.get("seg_end", total_duration))
+        if idx + 1 < len(phrases):
+            next_ws = float(phrases[idx + 1]["start"])
+            we = min(next_ws, se + 0.04, max(we, we + 0.08))
+        else:
+            we = min(total_duration, se + 0.05, max(we, we + 0.08))
+        we = min(total_duration, we)
+        if we <= ws + 0.02:
+            we = min(total_duration, ws + 0.05)
+
+        active_tag = V5_KARAOKE_EMBER_TAG if ph.get("emphatic") else V5_KARAOKE_GOLD_TAG
+        pop_tag = r"{\fscx105\fscy105\t(0,85,\fscx100\fscy100)}"
+        tokens_parts: list[str] = [pop_tag]
+        phrase_words = ph.get("words") or []
+        for wi, w_item in enumerate(phrase_words):
+            tok_txt = str(w_item.get("_clean") or w_item.get("word") or "").strip()
+            if not tok_txt:
+                continue
+            t0_ms = max(0, int(round((float(w_item["start"]) - ws) * 1000.0)))
+            t1_ms = max(t0_ms + 30, int(round((float(w_item["end"]) - ws) * 1000.0)))
+            sep = " " if wi < len(phrase_words) - 1 else ""
+            tokens_parts.append(
+                f"{{\\1c{V5_KARAOKE_IVORY_TAG}"
+                f"\\t({t0_ms},{min(t1_ms, t0_ms + 25)},\\1c{active_tag})"
+                f"\\t({t1_ms},{t1_ms + 25},\\1c{V5_KARAOKE_IVORY_TAG})}}{tok_txt}{sep}"
+            )
+        rendered_text = "".join(tokens_parts).strip()
+        if rendered_text:
+            ass_lines.append(f"Dialogue: 0,{_fmt_ass_ts(ws)},{_fmt_ass_ts(we)},V5Ivory,,0,0,0,,{rendered_text}")
+
+    out_ass.parent.mkdir(parents=True, exist_ok=True)
+    out_ass.write_text("\n".join(ass_lines) + "\n", encoding="utf-8")
+    return out_ass
+
+
+def remix_v5_soundstage_with_veo_ambience(
+    short_spec: dict[str, Any],
+    spec_dir: Path,
+    work_root: Path,
+) -> dict[str, Any] | None:
+    """Re-mix V5/V6/V7 neural soundstage once Stage B Veo clips exist on disk."""
+    bgm_mode = _resolve_v7_soundstage_mode(short_spec)
+    if bgm_mode not in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage"):
+        return None
+    voice_only_wav = work_root / "narration_voice_only.wav"
+    timings_path = spec_dir / "audio_timings.json"
+    clips_dir = spec_dir / "clips"
+    if not voice_only_wav.is_file() or not timings_path.is_file() or not clips_dir.is_dir():
+        return None
+    if not any(clips_dir.glob("clip_*.mp4")):
+        return None
+
+    timings = json.loads(timings_path.read_text(encoding="utf-8"))
+    voice_buf = _read_wav_stereo(voice_only_wav, target_sr=TARGET_SR)
+    measured_beats = list(timings.get("beats") or [])
+    words = list(timings.get("words") or [])
+    if bgm_mode == "v7_model_twin_soundstage":
+        mix_fn = build_v7_model_twin_soundstage_mix
+    elif bgm_mode == "v6_veo_native_soundstage":
+        mix_fn = build_v6_veo_native_soundstage_mix
+    else:
+        mix_fn = build_v5_cinema_soundstage_mix
+    bgm_buf, amb_buf, sfx_buf, mix_diag = mix_fn(
+        voice_buf,
+        measured_beats,
+        short_spec,
+        clips_dir=clips_dir,
+        work_dir=work_root,
+        words=words,
+    )
+    pre_mix = voice_buf + bgm_buf + amb_buf + sfx_buf
+    max_pk = float(np.max(np.abs(pre_mix))) if len(pre_mix) else 0.0
+    if max_pk > 0.88:
+        pre_mix = pre_mix * (0.88 / max_pk)
+
+    short_master = spec_dir / "narration_master.wav"
+    _write_wav_stereo(short_master, pre_mix, sr=TARGET_SR)
+    master_ebur = polish_lufs_true_peak(short_master, target_lufs=-11.0, max_tp_db=-1.0, tp_guard_margin_db=0.25)
+    timings["master_lufs"] = master_ebur["integrated_lufs"]
+    timings["master_true_peak_dbtp"] = master_ebur["true_peak_dbtp"]
+    timings["ebur128"] = master_ebur
+    timings["mix_diagnostics"] = {k: v for k, v in mix_diag.items() if k != "placed_events"}
+    timings["sfx_events_placed"] = mix_diag["placed_events"]
+    timings_path.write_text(json.dumps(timings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return mix_diag
+
+
 def slice_ass_for_window(ass_path: Path, start_sec: float, end_sec: float, out_ass: Path) -> Path:
     """Slice ASS subtitles to `[start_sec, end_sec)` shifting timestamps to `[0, end_sec - start_sec]`."""
     if end_sec <= start_sec:
@@ -931,6 +1245,7 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
     post_dir.mkdir(parents=True, exist_ok=True)
 
     all_items: list[dict[str, Any]] = []
+    is_english = str(short_spec.get("language") or "").strip().lower() == "en" or channel_id.startswith("en_")
     g_idx = 0
     for b in short_spec["beats"]:
         bid, omni_speed = str(b["beat_id"]), float(_beat_voice_params(b)["omni_speed"])
@@ -939,7 +1254,8 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
             raise RuntimeError(f"Beat {bid} has no speech segments")
         for seg_idx, sp in enumerate(parts):
             stxt = sp["text"].strip()
-            if "[pause:" in stxt.lower() or re.search(r"\d", stxt) or detect_unnormalized_tokens(stxt):
+            has_invalid_vn = False if is_english else bool(detect_unnormalized_tokens(stxt))
+            if "[pause:" in stxt.lower() or re.search(r"\d", stxt) or has_invalid_vn:
                 raise ValueError(f"Invalid TTS text on {bid}_seg{seg_idx:02d}: {stxt}")
             all_items.append({"index": g_idx, "key": f"{bid}_seg{seg_idx:02d}", "beat_id": bid, "seg_idx": seg_idx, "tts_text": stxt, "omni_speed": round(omni_speed / source_speed, 4), "syllables": len(stxt.split())})
             g_idx += 1
@@ -987,8 +1303,26 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
             "start_sec": b_start, "end_sec": b_end, "parts": r["parts"], "segments": [{k: v for k, v in p.items() if k != "waveform"} for p in r["parts"]],
         })
 
-    bgm_buf, sfx_buf, mix_diag = _build_bgm_and_sfx_bed(voice_buf, measured_beats, short_spec, work_root)
-    pre_mix = voice_buf + bgm_buf + sfx_buf
+    bgm_mode = _resolve_v7_soundstage_mode(short_spec)
+    if bgm_mode in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage"):
+        if bgm_mode == "v7_model_twin_soundstage":
+            mix_fn = build_v7_model_twin_soundstage_mix
+        elif bgm_mode == "v6_veo_native_soundstage":
+            mix_fn = build_v6_veo_native_soundstage_mix
+        else:
+            mix_fn = build_v5_cinema_soundstage_mix
+        bgm_buf, amb_buf, sfx_buf, mix_diag = mix_fn(
+            voice_buf,
+            measured_beats,
+            short_spec,
+            clips_dir=spec_dir / "clips",
+            work_dir=work_root,
+            words=short_words,
+        )
+        pre_mix = voice_buf + bgm_buf + amb_buf + sfx_buf
+    else:
+        bgm_buf, sfx_buf, mix_diag = _build_bgm_and_sfx_bed(voice_buf, measured_beats, short_spec, work_root)
+        pre_mix = voice_buf + bgm_buf + sfx_buf
     max_pk = float(np.max(np.abs(pre_mix))) if len(pre_mix) else 0.0
     if max_pk > 0.88:
         pre_mix = pre_mix * (0.88 / max_pk)
@@ -1000,17 +1334,42 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
         short_dur = round(mwf.getnframes() / float(TARGET_SR), 6)
 
     clean_beats = [{k: v for k, v in mb.items() if k != "parts"} for mb in measured_beats]
+    fmt_profile = resolve_short_format_profile(short_spec)
     (spec_dir / "audio_timings.json").write_text(
         json.dumps({
-            "job_id": job_id, "total_duration_sec": short_dur, "bgm_mix_enabled": True,
+            "job_id": job_id, "format_profile": fmt_profile, "total_duration_sec": short_dur, "bgm_mix_enabled": True,
             "master_lufs": master_ebur["integrated_lufs"], "master_true_peak_dbtp": master_ebur["true_peak_dbtp"],
             "ebur128": master_ebur, "mix_diagnostics": {k: v for k, v in mix_diag.items() if k != "placed_events"},
             "sfx_events_placed": mix_diag["placed_events"], "beats": clean_beats, "words": short_words,
         }, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    ass_path = write_short_kinetic_ass_2k(short_words, short_dur, work_root / "subtitles_kinetic_2k.ass")
+    sub_style = str(short_spec.get("subtitle_style") or ("v7_kinetic_cinema" if is_viral_v7_spec(short_spec) else "")).strip()
+    if sub_style == "v7_kinetic_cinema":
+        ass_path = write_short_v7_kinetic_cinema_ass_2k(
+            short_words,
+            short_dur,
+            work_root / "subtitles_kinetic_2k.ass",
+            margin_v=int(short_spec.get("subtitle_margin_v") or 660),
+            font_size=int(short_spec.get("subtitle_font_size") or 118),
+        )
+    elif sub_style == "v5_karaoke_pop":
+        ass_path = write_short_v5_karaoke_ass_2k(
+            short_words,
+            short_dur,
+            work_root / "subtitles_kinetic_2k.ass",
+            margin_v=int(short_spec.get("subtitle_margin_v") or 660),
+            font_size=int(short_spec.get("subtitle_font_size") or 118),
+        )
+    else:
+        ass_path = write_short_kinetic_ass_2k(short_words, short_dur, work_root / "subtitles_kinetic_2k.ass")
     srt_path = build_clean_sidecar_srt(short_spec["beats"], [b["duration_sec"] for b in clean_beats], short_dur, spec_dir / "subtitles.srt")
+
+    min_dur, max_dur = resolve_short_duration_bounds(fmt_profile, viral_v7=is_viral_v7_spec(short_spec))
+    if not (min_dur <= short_dur <= max_dur):
+        raise RuntimeError(
+            f"Short total duration {short_dur:.2f}s out of bounds [{min_dur:.1f}s, {max_dur:.1f}s] for format_profile={fmt_profile}"
+        )
 
     s_lint = spec_dir / "_work_short" / "lint"
     if (s_lint / "brief.json").is_file() and (s_lint / "content.json").is_file():
@@ -1019,11 +1378,13 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
         s_content = json.loads((s_lint / "content.json").read_text(encoding="utf-8"))
         for sc, tm in zip(s_content["scenes"], clean_beats, strict=True):
             sc["start"], sc["end"], sc["duration"] = tm["start_sec"], tm["end_sec"], tm["duration_sec"]
+        (s_lint / "brief.json").write_text(json.dumps(s_brief, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        (s_lint / "content.json").write_text(json.dumps(s_content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         last_b, cta_plan = clean_beats[-1], short_spec.get("cta_plan") or {}
         b_syl, c_syl = max(1, len(str(cta_plan.get("bridge", "")).split())), max(1, len(str(cta_plan.get("close", "")).split()))
         cta_errs = lint_cta(s_brief, s_content, timings={"total_duration": short_dur, "bridge_start": last_b["start_sec"], "close_start": round(last_b["start_sec"] + last_b["duration_sec"] * (b_syl / float(b_syl + c_syl)), 4)})
-        vp_errs = check_see_say_beat_density(s_content["scenes"], format_profile="serialized_detail_short")
+        vp_errs = check_see_say_beat_density(s_content["scenes"], format_profile=fmt_profile)
         if cta_errs or vp_errs:
             raise RuntimeError(f"Post-TTS lint failed: cta={cta_errs}, visual_pacing={vp_errs}")
 
-    return {"status": "completed", "elapsed_sec": round(time.monotonic() - t0, 2), "short_duration_sec": short_dur, "master_ebur128": master_ebur, "short_ass": str(ass_path), "short_srt": str(srt_path), "master_wav": str(short_master)}
+    return {"status": "completed", "format_profile": fmt_profile, "elapsed_sec": round(time.monotonic() - t0, 2), "short_duration_sec": short_dur, "master_ebur128": master_ebur, "short_ass": str(ass_path), "short_srt": str(srt_path), "master_wav": str(short_master)}

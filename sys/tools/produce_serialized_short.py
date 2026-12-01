@@ -15,6 +15,7 @@ import argparse
 import concurrent.futures
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -29,6 +30,9 @@ if str(SYS_DIR) not in sys.path:
 
 from short_engine import select_idle_colab_accounts  # noqa: E402
 from short_engine.audio_epic import (  # noqa: E402
+    FORMAT_DURATION_BOUNDS,
+    resolve_short_duration_bounds,
+    resolve_short_format_profile,
     run_audio_stage,
     slice_ass_for_window,
     synthesize_heroic_epic_score,
@@ -53,12 +57,15 @@ from short_engine.render_single_pass import (  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 __all__ = [
+    "FORMAT_DURATION_BOUNDS",
     "build_hud_stamps",
     "build_kenburns_filter",
     "classify_hybrid_beats",
     "main",
     "plan_chunked_render_timeline",
     "render_heroic_banner_png",
+    "resolve_short_duration_bounds",
+    "resolve_short_format_profile",
     "resolve_worker_count",
     "select_idle_colab_accounts",
     "slice_ass_for_window",
@@ -70,6 +77,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="High-speed Single-Pass Turbo Serialized Short Production Engine.")
     parser.add_argument("--spec", required=True, help="Path to short_spec.json")
     parser.add_argument("--stage", choices=["all", "audio", "flow", "render"], default="all")
+    parser.add_argument(
+        "--format-profile",
+        choices=["auto", "serialized_detail_short", "viral_fast_loop_short", "short_9x16"],
+        default="auto",
+        help="Short format profile (`auto` infers viral_fast_loop_short for <=16 beats else serialized_detail_short).",
+    )
     parser.add_argument("--visual-mode", choices=list(VALID_VISUAL_MODES), default="hybrid_2k")
     parser.add_argument("--render-mode", choices=list(VALID_RENDER_MODES), default="single_pass")
     parser.add_argument("--img-workers", default="auto", help="Stage A BELUGA Chrome workers (`auto` or int)")
@@ -90,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     spec_path = Path(args.spec).expanduser().resolve()
     spec_dir = spec_path.parent
     short_spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if args.format_profile != "auto":
+        short_spec["format_profile"] = args.format_profile
+    format_profile = resolve_short_format_profile(short_spec, explicit_profile=args.format_profile)
     job_id = str(short_spec.get("job_id") or spec_dir.name)
 
     default_mp4 = (spec_dir / "final_short_2k.mp4").resolve()
@@ -106,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     results: dict[str, Any] = {
         "job_id": job_id,
         "stage": args.stage,
+        "format_profile": format_profile,
         "visual_mode": args.visual_mode,
         "render_mode": args.render_mode,
         "prep_only": bool(args.prep_only),
@@ -128,11 +145,18 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(results, ensure_ascii=False, indent=2))
         return 0
 
-    img_workers = resolve_worker_count(args.img_workers)
-    vid_workers = resolve_worker_count(args.vid_workers)
+    if hasattr(os, "nice"):
+        try:
+            os.nice(5)
+        except OSError:
+            pass
+
+    img_workers = resolve_worker_count(args.img_workers, stage="image")
+    vid_workers = resolve_worker_count(args.vid_workers, stage="video")
     stage_timings: dict[str, Any] = {}
 
     if args.stage == "all":
+        logging.info("[STUDIO_STAGE 1/3] Audio Colab T4 + Flow Stage A (img_workers=%d)", img_workers)
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             f_audio = pool.submit(run_audio_stage, short_spec, spec_dir, work_root, colab_tts_workers=args.colab_tts_workers)
             f_stage_a = pool.submit(run_flow_stage_a, short_spec, spec_dir, work_root, max_workers=img_workers)
@@ -141,9 +165,11 @@ def main(argv: list[str] | None = None) -> int:
         stage_timings["audio_sec"] = results["audio"]["elapsed_sec"]
         stage_timings["flow_stage_a_sec"] = results["flow_stage_a"]["elapsed_sec"]
 
+        logging.info("[STUDIO_STAGE 2/3] Flow Stage B Video (vid_workers=%d)", vid_workers)
         results["flow_stage_b"] = run_flow_stage_b(short_spec, spec_dir, work_root, visual_mode=args.visual_mode, max_workers=vid_workers)
         stage_timings["flow_stage_b_sec"] = results["flow_stage_b"]["elapsed_sec"]
 
+        logging.info("[STUDIO_STAGE 3/3] Colab T4 Single-Pass Render")
         results["render"] = run_render_stage(
             short_spec,
             spec_dir,
@@ -159,11 +185,15 @@ def main(argv: list[str] | None = None) -> int:
             stage_timings=stage_timings,
         )
     elif args.stage == "audio":
+        logging.info("[STUDIO_STAGE 1/3] Audio Colab T4")
         results["audio"] = run_audio_stage(short_spec, spec_dir, work_root, colab_tts_workers=args.colab_tts_workers)
     elif args.stage == "flow":
+        logging.info("[STUDIO_STAGE 1/3] Flow Stage A (img_workers=%d)", img_workers)
         results["flow_stage_a"] = run_flow_stage_a(short_spec, spec_dir, work_root, max_workers=img_workers)
+        logging.info("[STUDIO_STAGE 2/3] Flow Stage B Video (vid_workers=%d)", vid_workers)
         results["flow_stage_b"] = run_flow_stage_b(short_spec, spec_dir, work_root, visual_mode=args.visual_mode, max_workers=vid_workers)
     elif args.stage == "render":
+        logging.info("[STUDIO_STAGE 3/3] Colab T4 Single-Pass Render")
         results["render"] = run_render_stage(
             short_spec,
             spec_dir,
