@@ -113,6 +113,7 @@ def station_2_test_ast() -> bool:
         SYS_DIR / "tests/test_flow_prompts.py",
         SYS_DIR / "tests/test_integration_recovery.py",
         SYS_DIR / "tests/test_review_queue_manager.py",
+        SYS_DIR / "tests/test_v5_fleet_reform.py",
     ]
     # Check AST on test directory
     ast_ok, ast_report = check_test_suite_integrity([SYS_DIR / "tests"])
