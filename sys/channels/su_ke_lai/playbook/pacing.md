@@ -310,7 +310,7 @@ Every Short (`95s–110s` Mode B Standard) MUST implement the **Open Macro-Cliff
 
 2. **`85%–92%` mark (beat `B18`):** Open a **macro-question** — something bigger and unanswered that the Short's micro-answer reveals. This must be a genuine historical mystery grounded in primary chronicles that cannot be answered in the Short's remaining time. Examples:
    - *"Nhưng vì sao Nguyễn Huệ năm 32 tuổi (1753–1785) tính chuẩn được khoảnh khắc nước ròng đổ xiết lúc Canh Năm (~03:00–05:00 rạng sáng 19/01/1785)?"*
-   - *"Thế nhưng sau lễ đăng cơ năm 1533 tại Ai Lao, món nợ quyền lực nào mới thực sự trói chặt ngai vàng Lê Trang Tông suốt 244 năm?"*
+   - *"Thế nhưng sau lễ đăng cơ năm 1533 tại Ai Lao, món nợ quyền lực nào mới thực sự trói chặt ngai vàng Lê Trang Tông suốt 256 năm?"*
 
 3. **`92%–100%` mark (beats `B19`–`B20`, final `~8–10s`):** Deliver the **Related Video pill CTA** — point the viewer's eyes down to the Related Video pill linking to the parent Long (`parent_long_id`) WITHOUT spoiling the Long's macro-answer. Formula:
    - Spoken: `"[Toàn bộ hồ sơ đầy đủ nằm trong bản tài liệu dài ngay bên dưới, mời bạn xem trọn vẹn.]"` (`20` syllables, strictly `<= 22` syllables, natural spoken Vietnamese, zero "like/share/subscribe")
