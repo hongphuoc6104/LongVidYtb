@@ -1326,7 +1326,7 @@ class YouTubeCDPClient:
                     const t = (c.innerText || c.textContent || c.getAttribute('aria-label') || '').toLowerCase();
                     return t.includes('2 video');
                 });
-                const chosenCard = twoVidCard || oneVidSubCard || cards[0] || null;
+                const chosenCard = oneVidSubCard || twoVidCard || cards[0] || null;
                 if (chosenCard) {
                     chosenCard.scrollIntoView({ behavior: 'instant', block: 'center' });
                     const inner = chosenCard.querySelector('.template-preview, button, [role="button"]') || chosenCard;
@@ -1364,8 +1364,8 @@ class YouTubeCDPClient:
             """)
             await asyncio.sleep(1.0)
 
-        # Ensure every video element on the endscreen canvas has a valid auto-resolved video type (BEST_FOR_VIEWER or MOST_RECENT_UPLOAD)
-        # so no element is left in the invalid empty "Choose specific video" state
+        # Ensure the video element on the endscreen canvas selects "Video phù hợp nhất với người xem" / "Best for viewer"
+        # (BEST_FOR_VIEWER) first, and MOST_RECENT_UPLOAD only if a second video element exists on a 2-video template
         await self.evaluate("""
             (() => {
                 const modal = document.querySelector('ytve-endscreen-editor-modal') || document;
@@ -1391,11 +1391,20 @@ class YouTubeCDPClient:
                         target.click();
                     }
                 };
+                let videoElemCount = 0;
                 if (elBoxes.length > 0) {
-                    elBoxes.forEach((box, idx) => {
+                    elBoxes.forEach((box) => {
                         try { box.click(); } catch (e) {}
-                        pickRadio(idx % 2 === 1);
+                        const boxText = (box.innerText || box.textContent || box.getAttribute('aria-label') || '').toLowerCase();
+                        if (boxText.includes('đăng ký') || boxText.includes('subscribe')) {
+                            return;
+                        }
+                        pickRadio(videoElemCount > 0);
+                        videoElemCount += 1;
                     });
+                    if (videoElemCount <= 1) {
+                        pickRadio(false);
+                    }
                 } else {
                     pickRadio(false);
                 }
@@ -1444,19 +1453,22 @@ class YouTubeCDPClient:
             and (save_res.get("has_elements") or (isinstance(template_res, dict) and template_res.get("method") == "template_card"))
         )
 
-        # Wait up to 6s for modal to close; if still open (e.g. already_saved), close cleanly via #discard-button / #close-button
-        for _ in range(12):
+        # When saved=True, wait up to 20s (40 * 0.5s) for ytve-endscreen-editor-modal save XHR to finish and close naturally;
+        # NEVER click #discard-button when saved=True! Only close via #discard-button when saved=False (e.g. already_saved=True).
+        if saved:
+            for _ in range(40):
+                await asyncio.sleep(0.5)
+                still_open = await self.evaluate("""
+                    (() => {
+                        const m = document.querySelector('ytve-endscreen-editor-modal');
+                        if (!m) return false;
+                        const r = m.getBoundingClientRect ? m.getBoundingClientRect() : null;
+                        return Boolean(m.offsetParent !== null || (r && r.width > 0 && r.height > 0));
+                    })()
+                """)
+                if not still_open:
+                    break
             await asyncio.sleep(0.5)
-            still_open = await self.evaluate("""
-                (() => {
-                    const m = document.querySelector('ytve-endscreen-editor-modal');
-                    if (!m) return false;
-                    const r = m.getBoundingClientRect ? m.getBoundingClientRect() : null;
-                    return Boolean(m.offsetParent !== null || (r && r.width > 0 && r.height > 0));
-                })()
-            """)
-            if not still_open:
-                break
         else:
             await self.evaluate("""
                 (() => {
@@ -1465,7 +1477,6 @@ class YouTubeCDPClient:
                     if (closeBtn) {
                         const inner = closeBtn.querySelector('button') || closeBtn;
                         inner.click();
-                        if (inner !== closeBtn) closeBtn.click();
                     }
                 })()
             """)
@@ -3286,18 +3297,55 @@ class YouTubeCDPClient:
                 logger.info("Waiting for Save button to become enabled (%ds/30s)...", i + 1)
 
         if saved:
-            for j in range(15):
+            toast_seen = False
+            for j in range(25):
                 await asyncio.sleep(1.0)
                 st = await self.evaluate("""
                     (() => {
                         const saveBtn = document.querySelector('ytcp-button#save, #save-button, ytcp-video-metadata-editor #save');
-                        return saveBtn ? saveBtn.getAttribute('aria-disabled') : null;
+                        const saveDisabled = saveBtn
+                            ? (saveBtn.hasAttribute('disabled') || saveBtn.getAttribute('aria-disabled') === 'true')
+                            : true;
+                        const editor = document.querySelector('ytcp-video-metadata-editor, ytcp-entity-page');
+                        const progress = Array.from(document.querySelectorAll(
+                            'ytcp-video-metadata-editor tp-yt-paper-progress, tp-yt-paper-progress[active], tp-yt-paper-spinner-lite[active], ytcp-spinner[active]'
+                        )).some(el => {
+                            if (el.hasAttribute('hidden') || el.hasAttribute('disabled')) return false;
+                            const cs = getComputedStyle(el);
+                            const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                            return cs.display !== 'none' && cs.visibility !== 'hidden' && (!r || (r.width > 0 && r.height > 0));
+                        });
+                        const isSaving = Boolean(
+                            progress ||
+                            (editor && (
+                                editor.hasAttribute('saving') ||
+                                editor.hasAttribute('is-saving') ||
+                                editor.hasAttribute('disabled') ||
+                                getComputedStyle(editor).pointerEvents === 'none'
+                            )) ||
+                            document.querySelector('[disabled].saving, .saving-overlay')
+                        );
+                        const toastTxt = Array.from(document.querySelectorAll('tp-yt-paper-toast, ytcp-toast, #toast'))
+                            .map(el => (el.innerText || el.textContent || '').trim().toLowerCase())
+                            .join(' | ');
+                        const hasToast = toastTxt.includes('đã lưu thay đổi') || toastTxt.includes('changes saved');
+                        return { saveDisabled, isSaving, hasToast, isClean: saveDisabled && !isSaving };
                     })()
                 """)
-                if st == "true":
+                if isinstance(st, dict):
+                    if st.get("hasToast"):
+                        toast_seen = True
+                    if st.get("isClean") and (toast_seen or (j + 1) >= 8):
+                        logger.info(
+                            "Thumbnail save RPC persisted after %ds (toast=%s).",
+                            j + 1,
+                            toast_seen,
+                        )
+                        break
+                elif st == "true" and (j + 1) >= 4:
                     logger.info("Thumbnail save RPC persisted after %ds.", j + 1)
                     break
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(3.5)
             edit_verify = await self.verify_video_edit_page(
                 vid_id,
                 screenshot_path=edit_screenshot_path,
@@ -3323,8 +3371,13 @@ class YouTubeCDPClient:
         logger.warning("Could not click save button for thumbnail or save was not enabled.")
         return {"success": False, "video_id": vid_id, "error": "save_button_not_clicked"}
 
-    async def _click_editor_save_and_wait(self, max_wait_sec: float = 20.0) -> bool:
-        """Click #save on /video/<VID>/edit, dismiss any precheck confirmation dialog, and wait for persistence."""
+    async def _click_editor_save_and_wait(
+        self,
+        max_wait_sec: float = 20.0,
+        *,
+        thumbnail_modified: bool = False,
+    ) -> bool:
+        """Click #save on /video/<VID>/edit, dismiss any precheck confirmation dialog, and wait for server commit."""
         clicked = False
         steps = max(4, int(max_wait_sec * 2))
         for _ in range(steps):
@@ -3349,8 +3402,11 @@ class YouTubeCDPClient:
         if not clicked:
             return False
 
-        for _ in range(int(max_wait_sec)):
+        toast_seen = False
+        wait_loops = max(int(max_wait_sec), 25 if thumbnail_modified else int(max_wait_sec))
+        for step_idx in range(wait_loops):
             await asyncio.sleep(1.0)
+            elapsed = step_idx + 1
             # Click any precheck / confirmation dialog ('Vẫn lưu', 'Save anyway', 'Vẫn lên lịch')
             await self.evaluate("""
                 (() => {
@@ -3373,15 +3429,48 @@ class YouTubeCDPClient:
                     return false;
                 })()
             """)
-            is_clean = await self.evaluate("""
+            save_status = await self.evaluate("""
                 (() => {
                     const saveBtn = document.querySelector('ytcp-button#save, #save-button, ytcp-video-metadata-editor #save');
-                    return saveBtn ? (saveBtn.hasAttribute('disabled') || saveBtn.getAttribute('aria-disabled') === 'true') : true;
+                    const saveDisabled = saveBtn
+                        ? (saveBtn.hasAttribute('disabled') || saveBtn.getAttribute('aria-disabled') === 'true')
+                        : true;
+                    const editor = document.querySelector('ytcp-video-metadata-editor, ytcp-entity-page');
+                    const progress = Array.from(document.querySelectorAll(
+                        'ytcp-video-metadata-editor tp-yt-paper-progress, tp-yt-paper-progress[active], tp-yt-paper-spinner-lite[active], ytcp-spinner[active]'
+                    )).some(el => {
+                        if (el.hasAttribute('hidden') || el.hasAttribute('disabled')) return false;
+                        const cs = getComputedStyle(el);
+                        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                        return cs.display !== 'none' && cs.visibility !== 'hidden' && (!r || (r.width > 0 && r.height > 0));
+                    });
+                    const isSaving = Boolean(
+                        progress ||
+                        (editor && (
+                            editor.hasAttribute('saving') ||
+                            editor.hasAttribute('is-saving') ||
+                            editor.hasAttribute('disabled') ||
+                            getComputedStyle(editor).pointerEvents === 'none'
+                        )) ||
+                        document.querySelector('[disabled].saving, .saving-overlay')
+                    );
+                    const toastTxt = Array.from(document.querySelectorAll('tp-yt-paper-toast, ytcp-toast, #toast'))
+                        .map(el => (el.innerText || el.textContent || '').trim().toLowerCase())
+                        .join(' | ');
+                    const hasToast = toastTxt.includes('đã lưu thay đổi') || toastTxt.includes('changes saved');
+                    return { saveDisabled, isSaving, hasToast, isClean: saveDisabled && !isSaving };
                 })()
             """)
-            if is_clean:
-                break
-        await asyncio.sleep(1.0)
+            if isinstance(save_status, dict):
+                if save_status.get("hasToast"):
+                    toast_seen = True
+                if save_status.get("isClean"):
+                    if not thumbnail_modified or toast_seen or elapsed >= 8:
+                        break
+            elif save_status:
+                if not thumbnail_modified or elapsed >= 4:
+                    break
+        await asyncio.sleep(3.5 if thumbnail_modified else 1.0)
         return True
 
     async def attach_related_video_existing_short(
@@ -3452,8 +3541,8 @@ class YouTubeCDPClient:
             ex_low = existing_link_text.lower()
             already_matches = bool(
                 (rt_low and (rt_low in ex_low or ex_low in rt_low))
-                or (rt_prefix and len(rt_prefix) >= 6 and rt_prefix in ex_low)
                 or (is_vid_id and target_id.lower() in ex_low)
+                or (not is_vid_id and ":" not in rt_low and rt_prefix and len(rt_prefix) >= 6 and rt_prefix in ex_low)
             )
             if already_matches:
                 logger.info("Short %s is already linked to %r; returning idempotent success.", short_id, existing_link_text)
@@ -3631,7 +3720,8 @@ class YouTubeCDPClient:
                             return t.includes(qTitle) || a.includes(qTitle);
                         }});
                     }}
-                    if (!match && qPrefix && qPrefix.length >= 5) {{
+                    // Only allow loose prefix matching when caller did NOT pass a specific 11-char video ID
+                    if (!match && !qId && qPrefix && qPrefix.length >= 5) {{
                         match = candidates.find(c => {{
                             const t = (c.innerText || '').toLowerCase();
                             const a = (c.getAttribute('aria-label') || '').toLowerCase();
@@ -3651,6 +3741,24 @@ class YouTubeCDPClient:
             """) or {"ok": False}
             if picked_res.get("ok"):
                 break
+
+        if not picked_res.get("ok"):
+            # Target video is likely still SCHEDULED/UNLISTED (Studio Related Video picker only lists PUBLIC videos).
+            # Close the picker modal cleanly without clicking an unrelated video.
+            await self.evaluate("""
+                (() => {
+                    const dlg = document.querySelector('ytcp-video-pick-dialog, ytcp-entity-picker-dialog');
+                    if (dlg) {
+                        const closeBtn = dlg.querySelector('#close-button, #cancel-button, [aria-label="Đóng"], [aria-label="Close"]');
+                        if (closeBtn) closeBtn.click();
+                    }
+                })()
+            """)
+            try:
+                await self.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "windowsVirtualKeyCode": 27, "key": "Escape", "code": "Escape"})
+                await self.call("Input.dispatchKeyEvent", {"type": "keyUp", "windowsVirtualKeyCode": 27, "key": "Escape", "code": "Escape"})
+            except Exception:
+                pass
 
         await asyncio.sleep(1.2)
         saved = False
@@ -3963,7 +4071,9 @@ class YouTubeCDPClient:
                 report["changes"]["visibility"] = set_r
 
         # 8. Save dirty /edit Details BEFORE opening End Screen modal so Studio never drops unsaved edits
-        saved_details = await self._click_editor_save_and_wait()
+        saved_details = await self._click_editor_save_and_wait(
+            thumbnail_modified=bool(report["changes"].get("thumbnail_uploaded")),
+        )
 
         # 9. Attach subtitles if missing and subtitles_path provided
         if subtitles_path and Path(subtitles_path).is_file():
@@ -3987,11 +4097,261 @@ class YouTubeCDPClient:
         report["success"] = True
         return report
 
+    async def cleanup_duplicate_creator_comments(
+        self,
+        *,
+        creator_handle: Optional[str] = None,
+        keep_text_prefix: Optional[str] = None,
+        delete_stale_without_keyword: Optional[str] = None,
+        max_deletes: int = 10,
+    ) -> dict[str, Any]:
+        """Delete duplicate/unpinned top-level comments authored by the channel creator on an open watch page.
+
+        Leaves strictly <= 1 creator top-level comment (the pinned comment, or newest matching keep_text_prefix).
+        When `delete_stale_without_keyword` is set (e.g. 'video liên quan' on scheduled videos), deletes any
+        creator top-level comment missing that keyword. Never touches replies or viewer comments.
+        """
+        handle_raw = str(creator_handle or self.profile_cfg.get("handle") or "@SuKeLaiVN").strip()
+        handle_norm = handle_raw.lower().lstrip("@")
+        keep_prefix_norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", str(keep_text_prefix or ""))).strip().lower()[:42]
+        stale_kw = str(delete_stale_without_keyword or "").strip().lower()
+
+        async def _scan_creator_threads() -> Optional[dict[str, Any]]:
+            js = """
+                (() => {
+                    const HANDLE = __HANDLE__;
+                    const threads = Array.from(document.querySelectorAll('ytd-comment-thread-renderer'));
+                    const creatorThreads = [];
+                    for (let i = 0; i < threads.length; i++) {
+                        const t = threads[i];
+                        const commentNode = t.querySelector(':scope > #comment, :scope > ytd-comment-view-model') ||
+                                            t.querySelector('#comment, ytd-comment-view-model') || t;
+                        const authorEl = commentNode.querySelector('#author-text, a#author-text, #author-comment-badge #text, #header-author a');
+                        const authorTxt = (authorEl ? (authorEl.innerText || authorEl.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+                        const authorNorm = authorTxt.toLowerCase().replace(/^@/, '');
+                        const authorLink = commentNode.querySelector('a#author-text, #header-author a[href*="/@"], #author-comment-badge a[href*="/@"]');
+                        const authorHref = (authorLink ? (authorLink.getAttribute('href') || '') : '').toLowerCase();
+                        const isCreator = Boolean(
+                            HANDLE && (
+                                authorNorm === HANDLE ||
+                                authorHref.endsWith('/@' + HANDLE) ||
+                                authorHref.includes('/@' + HANDLE + '/') ||
+                                authorHref.includes('/@' + HANDLE + '?')
+                            )
+                        );
+                        if (!isCreator) continue;
+                        const badgeEl = commentNode.querySelector('#pinned-comment-badge, ytd-pinned-comment-badge-renderer, #pinned-comment-badge-renderer') ||
+                                        t.querySelector(':scope > #comment #pinned-comment-badge, :scope > ytd-comment-view-model #pinned-comment-badge');
+                        const badgeText = (badgeEl ? (badgeEl.innerText || badgeEl.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+                        const hasPinnedWord = badgeText.toLowerCase().includes('ghim') || badgeText.toLowerCase().includes('pinned');
+                        const isPinned = Boolean(badgeEl && (hasPinnedWord || badgeEl.getBoundingClientRect().height > 0));
+                        const contentEl = commentNode.querySelector('#content-text');
+                        const contentText = (contentEl ? (contentEl.innerText || contentEl.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+                        const timeEl = commentNode.querySelector('#published-time-text, .published-time-text');
+                        const timeText = (timeEl ? (timeEl.innerText || timeEl.textContent || '') : '').replace(/\\s+/g, ' ').trim();
+                        creatorThreads.push({
+                            thread_index: i,
+                            author: authorTxt,
+                            pinned: isPinned,
+                            badge_text: badgeText,
+                            time_text: timeText,
+                            text: contentText.slice(0, 260),
+                        });
+                    }
+                    return {
+                        total_threads: threads.length,
+                        creator_threads: creatorThreads,
+                    };
+                })()
+            """.replace("__HANDLE__", json.dumps(handle_norm, ensure_ascii=False))
+            res = await self.evaluate(js)
+            if not isinstance(res, dict) or not isinstance(res.get("creator_threads"), list):
+                return None
+            return res
+
+        deleted_items: list[dict[str, Any]] = []
+        errors: list[str] = []
+        last_scan = await _scan_creator_threads()
+        if last_scan is None:
+            return {
+                "checked": False,
+                "deleted_count": 0,
+                "deleted_items": [],
+                "creator_comments_remaining": None,
+                "errors": [],
+            }
+
+        for _ in range(max_deletes):
+            creator_threads: list[dict[str, Any]] = last_scan.get("creator_threads") or []
+            if not creator_threads:
+                break
+
+            to_delete: Optional[dict[str, Any]] = None
+            if stale_kw:
+                # Delete any creator comment missing stale_kw (e.g. old Nov-24 comments without 'Video liên quan')
+                stale_candidates = [
+                    ct for ct in creator_threads
+                    if stale_kw not in str(ct.get("text") or "").lower()
+                ]
+                if stale_candidates:
+                    to_delete = stale_candidates[-1]
+
+            if to_delete is None and len(creator_threads) >= 2:
+                pinned_ones = [ct for ct in creator_threads if ct.get("pinned")]
+                if pinned_ones:
+                    keep_idx = pinned_ones[0]["thread_index"]
+                elif keep_prefix_norm:
+                    matched = [
+                        ct for ct in creator_threads
+                        if keep_prefix_norm in re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", str(ct.get("text") or ""))).strip().lower()
+                    ]
+                    keep_idx = matched[0]["thread_index"] if matched else creator_threads[0]["thread_index"]
+                else:
+                    keep_idx = creator_threads[0]["thread_index"]
+                unkept = [ct for ct in creator_threads if ct["thread_index"] != keep_idx]
+                if unkept:
+                    to_delete = unkept[-1]
+
+            if to_delete is None:
+                break
+
+            target_idx = int(to_delete["thread_index"])
+            logger.info(
+                "Deleting duplicate/stale creator comment at thread_index=%d (pinned=%s, time=%r, preview=%r)...",
+                target_idx,
+                to_delete.get("pinned"),
+                to_delete.get("time_text"),
+                str(to_delete.get("text") or "")[:70],
+            )
+            menu_res = await self.evaluate(f"""
+                (() => {{
+                    const threads = Array.from(document.querySelectorAll('ytd-comment-thread-renderer'));
+                    const t = threads[{target_idx}];
+                    if (!t) return {{ ok: false, reason: 'thread_index_missing' }};
+                    const commentNode = t.querySelector(':scope > #comment, :scope > ytd-comment-view-model') ||
+                                        t.querySelector('#comment, ytd-comment-view-model') || t;
+                    commentNode.scrollIntoView({{ block: 'center' }});
+                    t.dispatchEvent(new MouseEvent('mouseenter', {{ bubbles: true }}));
+                    commentNode.dispatchEvent(new MouseEvent('mouseenter', {{ bubbles: true }}));
+                    const btn = commentNode.querySelector('#action-menu button, #action-menu yt-icon-button button, button[aria-label*="Thao tác"], button[aria-label*="Action menu"], ytd-menu-renderer button');
+                    if (!btn) return {{ ok: false, reason: 'action_menu_not_found' }};
+                    btn.click();
+                    return {{ ok: true }};
+                }})()
+            """)
+            if not (isinstance(menu_res, dict) and menu_res.get("ok")):
+                errors.append(f"menu_open_failed:{target_idx}:{menu_res}")
+                break
+
+            await asyncio.sleep(0.7)
+            del_clicked = False
+            for _ in range(10):
+                del_res = await self.evaluate("""
+                    (() => {
+                        const containers = Array.from(document.querySelectorAll('ytd-popup-container, tp-yt-iron-dropdown'));
+                        const pool = [];
+                        containers.forEach(c => {
+                            c.querySelectorAll('tp-yt-paper-item, ytd-menu-service-item-renderer, yt-list-item-view-model, [role="menuitem"]').forEach(el => pool.push(el));
+                        });
+                        for (const item of pool) {
+                            const r = item.getBoundingClientRect();
+                            if (r.width <= 0 || r.height <= 0) continue;
+                            const txt = (item.innerText || item.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                            if (!txt) continue;
+                            if (txt === 'xóa' || txt === 'xoá' || txt === 'delete' || txt.startsWith('xóa ') || txt.startsWith('xoá ') || txt.startsWith('delete ')) {
+                                const inner = item.querySelector('tp-yt-paper-item, button, a, [role="menuitem"]') || item;
+                                inner.click();
+                                return { clicked: true, label: txt };
+                            }
+                        }
+                        return { clicked: false };
+                    })()
+                """)
+                if isinstance(del_res, dict) and del_res.get("clicked"):
+                    del_clicked = True
+                    logger.info("Clicked delete menu item (%s) on thread_index=%d", del_res.get("label"), target_idx)
+                    break
+                await asyncio.sleep(0.35)
+
+            if not del_clicked:
+                errors.append(f"delete_menu_item_not_found:{target_idx}")
+                break
+
+            await asyncio.sleep(0.8)
+            conf_clicked = False
+            for _ in range(12):
+                conf = await self.evaluate("""
+                    (() => {
+                        const dialogs = Array.from(document.querySelectorAll('tp-yt-paper-dialog, yt-confirm-dialog-renderer, yt-dialog-view-model, [role="dialog"]'))
+                            .filter(d => { const r = d.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+                        const roots = dialogs.length > 0 ? dialogs : Array.from(document.querySelectorAll('ytd-popup-container, body'));
+                        const seen = new Set();
+                        for (const root of roots) {
+                            const btns = Array.from(root.querySelectorAll('button, tp-yt-paper-button, yt-button-shape button, [role="button"]'));
+                            for (const b of btns) {
+                                if (seen.has(b)) continue;
+                                seen.add(b);
+                                const r = b.getBoundingClientRect();
+                                if (r.width <= 0 || r.height <= 0) continue;
+                                const txt = (b.innerText || b.textContent || b.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                                if (!txt || txt.includes('hủy') || txt.includes('huỷ') || txt.includes('cancel') || txt.includes('đóng') || txt.includes('close')) continue;
+                                const inConfirm = Boolean(b.closest('#confirm-button'));
+                                if (inConfirm || txt === 'xóa' || txt === 'xoá' || txt === 'delete' || txt === 'xóa bình luận' || txt === 'xoá bình luận' || txt === 'delete comment') {
+                                    b.click();
+                                    return {
+                                        confirmed: true,
+                                        text: txt,
+                                        x: Math.round(r.left + r.width / 2),
+                                        y: Math.round(r.top + r.height / 2),
+                                    };
+                                }
+                            }
+                        }
+                        return { confirmed: false };
+                    })()
+                """)
+                if isinstance(conf, dict) and conf.get("confirmed"):
+                    if conf.get("x") and conf.get("y"):
+                        try:
+                            cx, cy = int(conf["x"]), int(conf["y"])
+                            await self.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1})
+                            await self.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1})
+                        except Exception:
+                            pass
+                    conf_clicked = True
+                    logger.info("Confirmed delete dialog (%s) on thread_index=%d", conf.get("text"), target_idx)
+                    break
+                await asyncio.sleep(0.35)
+
+            if not conf_clicked:
+                errors.append(f"delete_confirm_not_found:{target_idx}")
+                break
+
+            deleted_items.append(to_delete)
+            await asyncio.sleep(1.8)
+            next_scan = await _scan_creator_threads()
+            if next_scan is None:
+                break
+            last_scan = next_scan
+
+        remaining_threads = (last_scan or {}).get("creator_threads") or []
+        return {
+            "checked": True,
+            "deleted_count": len(deleted_items),
+            "deleted_items": deleted_items,
+            "creator_comments_remaining": len(remaining_threads),
+            "remaining_threads": remaining_threads,
+            "errors": errors,
+        }
+
     async def post_and_pin_comment(
         self,
         video_url_or_id: str,
         comment_text: str,
         screenshot_path: Optional[str | Path] = None,
+        *,
+        dedup_creator_comments: bool = True,
+        creator_handle: Optional[str] = None,
     ) -> dict[str, Any]:
         """Post a comment on a live PUBLIC video/Short watch page and pin it as the creator."""
         raw_target = str(video_url_or_id or "").strip()
@@ -4079,7 +4439,7 @@ class YouTubeCDPClient:
             js = """
                 (() => {
                     const TARGET = __TARGET_COMMENT__;
-                    const norm = s => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                    const norm = s => (s || '').replace(/[^\\p{L}\\p{N}\\s]/gu, ' ').replace(/\\s+/g, ' ').trim().toLowerCase();
                     const prefix = norm(TARGET).slice(0, 42);
                     const threads = Array.from(document.querySelectorAll('ytd-comment-thread-renderer'));
                     for (let i = 0; i < threads.length; i++) {
@@ -4144,6 +4504,12 @@ class YouTubeCDPClient:
 
         if already_pinned:
             logger.info("Comment on %s is already posted and pinned.", vid_id)
+            dedup_res: dict[str, Any] = {"checked": False, "deleted_count": 0, "creator_comments_remaining": None}
+            if dedup_creator_comments:
+                dedup_res = await self.cleanup_duplicate_creator_comments(
+                    creator_handle=creator_handle,
+                    keep_text_prefix=clean_comment,
+                )
             if screenshot_path:
                 await self.capture_screenshot(screenshot_path)
             return {
@@ -4155,6 +4521,9 @@ class YouTubeCDPClient:
                 "pinned": True,
                 "pinned_badge_text": existing.get("badge_text", ""),
                 "matched_comment_preview": existing.get("text", ""),
+                "deleted_duplicate_comments": dedup_res.get("deleted_count", 0),
+                "creator_comments_remaining": dedup_res.get("creator_comments_remaining"),
+                "dedup_result": dedup_res,
                 "screenshot_path": str(screenshot_path) if screenshot_path else None,
             }
 
@@ -4294,7 +4663,7 @@ class YouTubeCDPClient:
             """
             (() => {
                 const TARGET = __TARGET_COMMENT__;
-                const norm = s => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                const norm = s => (s || '').replace(/[^\\p{L}\\p{N}\\s]/gu, ' ').replace(/\\s+/g, ' ').trim().toLowerCase();
                 const prefix = norm(TARGET).slice(0, 42);
                 const threads = Array.from(document.querySelectorAll('ytd-comment-thread-renderer'));
                 const targetThread = threads.find(t => {
@@ -4403,7 +4772,13 @@ class YouTubeCDPClient:
                             const inConfirm = Boolean(b.closest('#confirm-button'));
                             if (inConfirm || txt === 'ghim' || txt === 'pin' || txt === 'ghim bình luận' || txt === 'pin comment') {
                                 b.click();
-                                return { confirmed: true, text: txt, inConfirm };
+                                return {
+                                    confirmed: true,
+                                    text: txt,
+                                    inConfirm,
+                                    x: Math.round(r.left + r.width / 2),
+                                    y: Math.round(r.top + r.height / 2),
+                                };
                             }
                         }
                     }
@@ -4413,6 +4788,20 @@ class YouTubeCDPClient:
             )
             last_dialog_debug = conf_res
             if isinstance(conf_res, dict) and conf_res.get("confirmed"):
+                if conf_res.get("x") and conf_res.get("y"):
+                    try:
+                        cx = int(conf_res["x"])
+                        cy = int(conf_res["y"])
+                        await self.call(
+                            "Input.dispatchMouseEvent",
+                            {"type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1},
+                        )
+                        await self.call(
+                            "Input.dispatchMouseEvent",
+                            {"type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1},
+                        )
+                    except Exception:
+                        pass
                 confirm_clicked = True
                 logger.info("Confirmed pin dialog (%s) for %s", conf_res.get("text"), vid_id)
                 break
@@ -4437,6 +4826,17 @@ class YouTubeCDPClient:
             await asyncio.sleep(0.5)
 
         pinned_ok = bool(verified.get("found") and verified.get("pinned"))
+        dedup_res: dict[str, Any] = {"checked": False, "deleted_count": 0, "creator_comments_remaining": None}
+        if pinned_ok and dedup_creator_comments:
+            dedup_res = await self.cleanup_duplicate_creator_comments(
+                creator_handle=creator_handle,
+                keep_text_prefix=clean_comment,
+            )
+            if dedup_res.get("deleted_count", 0) > 0:
+                await self.call("Page.navigate", {"url": watch_url})
+                await asyncio.sleep(4.0)
+                await _open_comments_panel()
+
         if screenshot_path:
             await self.capture_screenshot(screenshot_path)
 
@@ -4449,6 +4849,9 @@ class YouTubeCDPClient:
             "confirm_clicked": confirm_clicked,
             "pinned_badge_text": verified.get("badge_text", ""),
             "matched_comment_preview": verified.get("text", ""),
+            "deleted_duplicate_comments": dedup_res.get("deleted_count", 0),
+            "creator_comments_remaining": dedup_res.get("creator_comments_remaining"),
+            "dedup_result": dedup_res,
             "screenshot_path": str(screenshot_path) if screenshot_path else None,
         }
 
@@ -4914,16 +5317,39 @@ class YouTubeCDPClient:
                 const tags_chip_count = chips.length;
                 const tags_sample = chips.slice(0, 5).map(c => (c.innerText || c.textContent || '').trim()).filter(Boolean);
 
-                // Subtitles
+                // Subtitles (avoid false-positive on bare "Phụ đề" / "Subtitles" button label or disabled button)
                 const subBtn = document.querySelector('#subtitles-button') ||
                                document.querySelector('#subtitles-editor-link') ||
                                document.querySelector('ytcp-video-elements-row');
                 const subText = subBtn ? (subBtn.innerText || subBtn.textContent || '').trim() : '';
                 const subLower = subText.toLowerCase();
-                const subtitles_present = (
+                const subDisabled = Boolean(
+                    subBtn && (
+                        subBtn.hasAttribute('disabled') ||
+                        subBtn.getAttribute('aria-disabled') === 'true' ||
+                        subBtn.querySelector('[disabled], [aria-disabled="true"]')
+                    )
+                );
+                const subHasCheckOrEditIcon = Boolean(
+                    subBtn && subBtn.querySelector(
+                        '[icon*="check"], [icon*="create"], [icon*="edit"], #right-icon[icon*="create"], #right-icon[icon*="edit"], #right-icon[icon*="check"]'
+                    )
+                );
+                const isBareLabel = (
+                    subLower === 'phụ đề' ||
+                    subLower === 'subtitles' ||
+                    subLower.includes('thêm phụ đề') ||
+                    subLower.includes('add subtitles') ||
+                    subLower === 'thêm' ||
+                    subLower === 'add'
+                );
+                const subtitles_present = !subDisabled && (
                     subLower.includes('đã thêm') ||
                     subLower.includes('added') ||
-                    (subText.length > 0 && !subLower.includes('thêm') && !subLower.includes('add'))
+                    subLower.includes('chỉnh sửa') ||
+                    subLower.includes('edit') ||
+                    subHasCheckOrEditIcon ||
+                    (subText.length > 0 && !isBareLabel && !subLower.includes('thêm') && !subLower.includes('add'))
                 );
 
                 // Language & Category

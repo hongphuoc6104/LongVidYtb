@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -385,8 +386,24 @@ def test_publish_single_video_wires_no_notify_playlist_and_endscreen(tmp_path: P
     mc.attach_endscreen_template.assert_awaited_once()
 
 
-def test_studio_rescue_v12_ops_dry_run_and_pin_due_comments(tmp_path: Path):
+def test_studio_rescue_v12_ops_dry_run_and_pin_due_comments(tmp_path: Path, monkeypatch):
     """Verify studio_rescue_v12_ops dry-run validates Longs, Short->Long bridges, dead link purge, and due pinned comments."""
+    import sys.scratch.studio_rescue_v12_ops as rescue_ops
+
+    ln8_fixture_md = tmp_path / "ln8_youtube_metadata.md"
+    ln8_fixture_md.write_text(
+        "## 1. Title\n```text\nQuang Trung 1789\n```\n\n"
+        "## 2. Description\n```text\n"
+        "00:00 Mở đầu\n"
+        "Xem thêm:\n"
+        "- https://youtu.be/CbeJM6jT4ag\n"
+        "- https://youtu.be/y5VeObQ7u1E\n"
+        "- https://youtu.be/1Ag4d_CxZWA\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(rescue_ops, "LN8E1_METADATA_MD", ln8_fixture_md)
+
     summary = asyncio.run(
         run_studio_rescue_v12_ops(
             dry_run=True,
@@ -417,21 +434,234 @@ def test_studio_rescue_v12_ops_dry_run_and_pin_due_comments(tmp_path: Path):
     assert vis_map["gGLHk-UsKak"] == "UNLISTED"
     assert vis_map["wo4lyBAeqvI"] == "UNLISTED"
 
-    # Short -> Long bridges must resolve S01 -> L02 (JdYxkBVpFuY) and Wave Shorts (e.g. ep13 -> L05 BoSkNTNIOGc)
+    # Short -> Long bridges must resolve S01 -> L02 (JdYxkBVpFuY), S10 -> 1Ag4d_CxZWA (PUBLIC_938), and Wave Shorts
     short_links = resolve_short_to_long_links()
     by_code = {s["code"]: s for s in short_links}
     assert by_code["S01"]["parent_long_video_id"] == "JdYxkBVpFuY"
     assert by_code["S04"]["parent_long_video_id"] == "Zx3X-CfcA74"
     assert by_code["S07"]["parent_long_video_id"] == "BoSkNTNIOGc"
-    assert by_code["S10"]["parent_long_video_id"] == "66kNPYHhXHs"
+    assert by_code["S10"]["parent_long_video_id"] == "1Ag4d_CxZWA"
     assert by_code["ep13"]["parent_long_video_id"] == "BoSkNTNIOGc"
     assert by_code["ep16"]["parent_long_video_id"] == "JdYxkBVpFuY"
 
-    # S01 (11:30 today) is already past due and unpinned -> must appear in find_due_pinned_comment_targets
+    # Build an isolated report fixture in tmp_path with L02 unpinned so CI never depends on live post-publish state
+    live_report_path = REPO_ROOT / "video" / "published_v12_su_ke_lai_report.json"
+    fixture_report_data = json.loads(live_report_path.read_text(encoding="utf-8"))
+    l02_ep = fixture_report_data.get("episodes", {}).get("vn_su_ke_lai_v12_l02_le_chi_vien_forensic_board_long")
+    if isinstance(l02_ep, dict):
+        l02_ep["pinned_comment"] = None
+    fixture_report_path = tmp_path / "published_v12_su_ke_lai_report.fixture.json"
+    fixture_report_path.write_text(json.dumps(fixture_report_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # At 19:35 tonight (right after L02 19:30 premiere), L02 must appear in find_due_pinned_comment_targets
     tz_vn = timezone(timedelta(hours=7))
     due = find_due_pinned_comment_targets(
-        now_vn=datetime(2026, 11, 27, 12, 30, tzinfo=tz_vn),
+        report_path=fixture_report_path,
+        now_vn=datetime(2026, 11, 27, 19, 35, tzinfo=tz_vn),
         check_live_oembed=False,
     )
     due_codes = {d["code"] for d in due}
-    assert "S01" in due_codes
+    assert "L02" in due_codes
+
+    # Verify --post-publish-sync today (14:00) bridges S10 & existing PUBLIC Shorts to already-PUBLIC 1Ag4d_CxZWA
+    sync_today = asyncio.run(
+        run_studio_rescue_v12_ops(
+            report_path=fixture_report_path,
+            post_publish_sync=True,
+            bridge_public_shorts_to_1ag4d=True,
+            now_vn=datetime(2026, 11, 27, 14, 0, tzinfo=tz_vn),
+            dry_run=True,
+        )
+    )
+    assert sync_today["longs_processed"] == []
+    today_by_vid = {s["short_video_id"]: s for s in sync_today["shorts_linked"]}
+    assert today_by_vid["OkPtXg8vTsw"]["parent_long_video_id"] == "1Ag4d_CxZWA"
+    assert today_by_vid["tPEyN3mAFL4"]["parent_long_video_id"] == "1Ag4d_CxZWA"
+    assert today_by_vid["U-Z4ZkCGceM"]["parent_long_video_id"] == "1Ag4d_CxZWA"
+
+    # Verify --post-publish-sync tonight at 19:35 automatically (a) pins L02 comment AND (b) links all 9 L02 Shorts -> JdYxkBVpFuY
+    sync_tonight = asyncio.run(
+        run_studio_rescue_v12_ops(
+            report_path=fixture_report_path,
+            post_publish_sync=True,
+            now_vn=datetime(2026, 11, 27, 19, 35, tzinfo=tz_vn),
+            dry_run=True,
+        )
+    )
+    assert any(item["code"] == "L02" and item["video_id"] == "JdYxkBVpFuY" for item in sync_tonight["comments_pinned"])
+    l02_linked_shorts = {s["short_video_id"] for s in sync_tonight["shorts_linked"] if s["parent_long_video_id"] == "JdYxkBVpFuY"}
+    expected_9_l02_shorts = {
+        "t8rEbXya5P0",  # S01
+        "IvP9q7fqBRM",  # EP26
+        "-xZ1UYHH0EM",  # S03
+        "mIO4EiO7iNo",  # S02
+        "Is6suOkM5Xc",  # EP25
+        "x_QV-5V28dA",  # S06
+        "VaX7t0p7HBc",  # ep08
+        "7M-tofkRrS0",  # ep11
+        "LSrxug2hbvI",  # ep16
+    }
+    assert expected_9_l02_shorts.issubset(l02_linked_shorts)
+
+
+def test_click_editor_save_and_wait_waits_for_saving_overlay_and_toast():
+    """Verify _click_editor_save_and_wait never returns early while editor is dimmed/saving even when #save is aria-disabled."""
+    client = YouTubeCDPClient({"id": "profile_5", "port": 9226}, headless=True)
+    status_polls = {"n": 0}
+
+    async def fake_eval(expr: str, await_promise: bool = True, timeout: float = 60.0):
+        if "clicked: true" in expr:
+            return {"found": True, "clicked": True}
+        if "vẫn lưu" in expr:
+            return False
+        if "isSaving" in expr and "hasToast" in expr:
+            status_polls["n"] += 1
+            if status_polls["n"] <= 3:
+                # Studio immediately sets saveDisabled=True while uploading 1.5MB thumbnail
+                return {"saveDisabled": True, "isSaving": True, "hasToast": False, "isClean": False}
+            if status_polls["n"] == 4:
+                # Overlay cleared, waiting for toast
+                return {"saveDisabled": True, "isSaving": False, "hasToast": False, "isClean": True}
+            # Toast "Đã lưu thay đổi" appears on poll 5
+            return {"saveDisabled": True, "isSaving": False, "hasToast": True, "isClean": True}
+        return None
+
+    client.evaluate = AsyncMock(side_effect=fake_eval)
+    sleep_calls: list[float] = []
+
+    async def fake_sleep(sec: float):
+        sleep_calls.append(sec)
+
+    with patch("asyncio.sleep", side_effect=fake_sleep):
+        ok = asyncio.run(client._click_editor_save_and_wait(max_wait_sec=20.0, thumbnail_modified=True))
+
+    assert ok is True
+    assert status_polls["n"] == 5
+    assert sleep_calls[-1] == 3.5
+
+
+def test_update_video_thumbnail_post_publish_waits_past_saving_overlay(tmp_path: Path):
+    """Verify update_video_thumbnail_post_publish waits until saving overlay clears + toast before reloading."""
+    client = YouTubeCDPClient({"id": "profile_5", "port": 9226}, headless=True)
+    client.call = AsyncMock(return_value={})
+    client.dismiss_studio_interstitials = AsyncMock(return_value=False)
+    client.upload_thumbnail = AsyncMock(return_value=True)
+    client.verify_video_edit_page = AsyncMock(return_value={"has_custom_thumbnail": True})
+
+    thumb = tmp_path / "thumb_l02.png"
+    thumb.write_bytes(b"PNG" * 64)
+    polls = {"n": 0}
+
+    async def fake_eval(expr: str, await_promise: bool = True, timeout: float = 60.0):
+        if "input#file-loader" in expr:
+            return True
+        if "clicked: true" in expr:
+            return {"found": True, "clicked": True}
+        if "isSaving" in expr and "hasToast" in expr:
+            polls["n"] += 1
+            if polls["n"] < 4:
+                return {"saveDisabled": True, "isSaving": True, "hasToast": False, "isClean": False}
+            return {"saveDisabled": True, "isSaving": False, "hasToast": True, "isClean": True}
+        return None
+
+    client.evaluate = AsyncMock(side_effect=fake_eval)
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        res = asyncio.run(
+            client.update_video_thumbnail_post_publish("JdYxkBVpFuY", thumb, strict_thumbnail=True)
+        )
+
+    assert res["success"] is True
+    assert res["has_custom_thumbnail"] is True
+    assert polls["n"] == 4
+    client.verify_video_edit_page.assert_awaited_once()
+
+
+def test_cleanup_duplicate_creator_comments_deletes_unpinned_and_keeps_pinned():
+    """Verify cleanup_duplicate_creator_comments deletes only unpinned @SuKeLaiVN duplicates and keeps pinned."""
+    client = YouTubeCDPClient({"id": "profile_5", "port": 9226, "handle": "@SuKeLaiVN"}, headless=True)
+    client.call = AsyncMock(return_value={})
+    scan_count = {"n": 0}
+    deleted_indices: list[int] = []
+
+    async def fake_eval(expr: str, await_promise: bool = True, timeout: float = 60.0):
+        if "creator_threads" in expr and "const HANDLE" in expr:
+            scan_count["n"] += 1
+            if scan_count["n"] == 1:
+                return {
+                    "total_threads": 4,
+                    "creator_threads": [
+                        {"thread_index": 0, "author": "@SuKeLaiVN", "pinned": True, "time_text": "10 phút trước", "text": "Câu hỏi mới + ▶ Video liên quan"},
+                        {"thread_index": 2, "author": "@SuKeLaiVN", "pinned": False, "time_text": "5 ngày trước", "text": "Bình luận cũ không có pointer"},
+                    ],
+                }
+            return {
+                "total_threads": 3,
+                "creator_threads": [
+                    {"thread_index": 0, "author": "@SuKeLaiVN", "pinned": True, "time_text": "10 phút trước", "text": "Câu hỏi mới + ▶ Video liên quan"},
+                ],
+            }
+        if "action_menu_not_found" in expr:
+            assert "threads[2]" in expr
+            deleted_indices.append(2)
+            return {"ok": True}
+        if "yt-confirm-dialog-renderer" in expr:
+            return {"confirmed": True, "text": "xóa", "x": 640, "y": 480}
+        if "txt === 'xóa'" in expr and "ytd-popup-container" in expr:
+            return {"clicked": True, "label": "xóa"}
+        return None
+
+    client.evaluate = AsyncMock(side_effect=fake_eval)
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        res = asyncio.run(client.cleanup_duplicate_creator_comments(creator_handle="@SuKeLaiVN"))
+
+    assert res["checked"] is True
+    assert res["deleted_count"] == 1
+    assert res["creator_comments_remaining"] == 1
+    assert res["errors"] == []
+    assert deleted_indices == [2]
+
+
+def test_post_and_pin_comment_runs_creator_dedup_when_already_pinned():
+    """Verify post_and_pin_comment invokes cleanup_duplicate_creator_comments even on already_pinned videos."""
+    client = YouTubeCDPClient({"id": "profile_5", "port": 9226, "handle": "@SuKeLaiVN"}, headless=True)
+    client.call = AsyncMock(return_value={})
+    client.cleanup_duplicate_creator_comments = AsyncMock(
+        return_value={"checked": True, "deleted_count": 1, "creator_comments_remaining": 1, "errors": []}
+    )
+
+    async def fake_eval(expr: str, await_promise: bool = True, timeout: float = 60.0):
+        if "window.location.href" in expr:
+            return "https://www.youtube.com/watch?v=FhMHrKwn4Kk"
+        if "ytd-commentbox #contenteditable-root" in expr and "Boolean(" in expr:
+            return True
+        if "const prefix = norm(TARGET)" in expr:
+            return {
+                "found": True,
+                "index": 0,
+                "pinned": True,
+                "badge_text": "@SuKeLaiVN đã ghim",
+                "text": "Theo góc nhìn của bạn...",
+                "total_threads": 2,
+            }
+        return None
+
+    client.evaluate = AsyncMock(side_effect=fake_eval)
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        res = asyncio.run(
+            client.post_and_pin_comment(
+                "FhMHrKwn4Kk",
+                "Theo góc nhìn của bạn...",
+                dedup_creator_comments=True,
+                creator_handle="@SuKeLaiVN",
+            )
+        )
+
+    assert res["success"] is True
+    assert res["already_pinned"] is True
+    assert res["deleted_duplicate_comments"] == 1
+    assert res["creator_comments_remaining"] == 1
+    client.cleanup_duplicate_creator_comments.assert_awaited_once()
+
+
+
+
