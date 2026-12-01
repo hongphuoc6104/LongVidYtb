@@ -92,6 +92,23 @@ sys/channels/vn_rebuilt_style_specs/**/*
 sys/channels/**/analytics*/
 sys/channels/*/publish_backfill/
 sys/channels/**/studio_jobs*/
+**/v12_specs
+**/v12_specs/
+**/v13_specs
+**/v13_specs/
+sys/channels/*/v12_specs/
+sys/channels/*/v13_specs/
+sys/channels/**/raw_api_responses/
+sys/channels/**/raw_studio_harvest/
+sys/channels/**/viral_transcripts_*/
+sys/channels/**/long_transcripts_*/
+sys/channels/**/trending_*_frames*/
+sys/channels/**/nlm_*_vaults/
+sys/channels/**/*.png
+sys/channels/**/*.webp
+sys/channels/**/*.jpg
+sys/channels/**/*.csv
+YOUTUBE_FLEET_DASHBOARD*.html
 sys/channels/video_review_queue.json
 sys/channels/fleet_lifecycle.json
 sys/channels/metrics.csv
@@ -125,6 +142,7 @@ sys/channels/fleet_queue_state*.json
 *.flac
 *.ogg
 *.opus
+*.srt
 /*.png
 /*.jpg
 /*.jpeg
@@ -132,6 +150,7 @@ sys/channels/fleet_queue_state*.json
 flow_*.png
 !/sys/assets/**
 !/assets/**
+!/sys/tests/fixtures/sample_render_package/subtitles.srt
 # re-ignore generated files inside sys/assets (must stay after the re-include)
 /sys/assets/voices/**/sample.wav
 /sys/assets/voices/**/audition_*.wav
@@ -141,7 +160,7 @@ flow_*.png
 /sys/assets/voices/adam-bua*
 /sys/assets/channels/*/*.png
 /sys/assets/audio/bgm/bgm_*.wav
-/sys/assets/audio/bgm_v5_cinema/*.wav
+/sys/assets/audio/bgm_v5_cinema/**
 /sys/assets/sfx/bespoke/
 /sys/fx_warehouse/**/preview*/
 /sys/fx_warehouse/**/smoke*/
@@ -173,6 +192,7 @@ chrome_debug.log
 **/flow_credit_ledger.json
 **/unauthenticated_profiles.json
 **/chrome_pids_global.json
+/sys/flow_cdp/profiles/
 test-results/
 playwright-report/
 blob-report/
@@ -294,3 +314,4 @@ desktop.ini
 /sys/channels/su_ke_lai/v12_specs/
 /sys/tools/build_v12_20_specs.py
 /sys/tools/produce_v12_long_cinema.py
+/sys/tools/produce_reborn_long_pilot.py
