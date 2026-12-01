@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Pilot Studio V7 • Million-Sub AI Cinema Director &amp; 38-Channel Control Center</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23eab308'><polygon points='5 3 19 12 5 21 5 3'/></svg>" type="image/svg+xml" />
+  <style>
+/* {{INLINE_STYLES}} */
+  </style>
+</head>
+<body>
+  <header class="studio-header">
+    <div class="studio-header-inner">
+      <div class="brand-row">
+        <div class="brand-mark v7-brand-mark">VP</div>
+        <div>
+          <div class="brand-title">Video Pilot • Studio V7/V8 <span class="v7-edition-pill">PRO CINEMA DIRECTOR · 10×10</span></div>
+          <div class="brand-sub">Kho 20 Phong Cách 10×10 · Sa Bàn Tác Chiến GIS V8 · Bàn Đạo Diễn 9:16 &amp; 16:9 · Xưởng Nhân Vật · Quản lý gọn 38 kênh</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-sm v7-btn-cyan" onclick="switchTab('tab-v8-styles'); if(window.onV8StylesTabActivated) window.onV8StylesTabActivated();" title="Mở Kho 20 Phong Cách 10×10 &amp; Sa Bàn Bản Đồ Chiến Thuật GIS V8">🎨 20 Phong Cách &amp; GIS V8</button>
+        <button type="button" class="btn btn-sm v7-btn-gold" onclick="switchTab('tab-v7-director')" title="Mở Bàn Đạo Diễn Cảnh &amp; Timeline V7">🎞️ Bàn Đạo Diễn V7</button>
+        <button type="button" class="btn btn-sm" onclick="freeSystemRam()" title="Dọn tiến trình Chrome mồ côi &amp; thu hồi RAM rảnh">🧹 Dọn RAM Nhanh</button>
+        <button type="button" class="btn btn-sm" onclick="syncYoutubeMap()">🔗 Sync Video</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="refreshLiveMetrics(false)">🔄 Làm Mới Số Liệu</button>
+      </div>
+    </div>
+    <div class="pulse-strip">
+      <span class="pulse-pill" id="pulse-valves">🟢 1 Active · 🟡 0 Canary · ⏸️ 37 Standby</span>
+      <span class="pulse-pill" id="pulse-flow">🎬 Flow Pool: đang đọc...</span>
+      <span class="pulse-pill" id="pulse-colab">⚡ Colab T4: đang đọc...</span>
+      <span class="pulse-pill" id="pulse-ram">🧠 RAM trống: đang đọc...</span>
+    </div>
+  </header>
+
+  <main class="main-wrapper">
+    <!-- Global 1-Click Series AI Launcher -->
+    <section id="oneclick-hero-bar" class="oneclick-hero-bar">
+      <div class="oneclick-hero-copy">
+        <div class="oneclick-hero-title">🚀 Làm Nguyên Bộ Series Tự Động (1-Chạm Giao Hết Cho AI)</div>
+        <div class="oneclick-hero-sub">Chỉ cần chọn kênh rồi bấm nút — AI tự tìm đề tài Series (3–5 tập), viết kịch bản, lồng tiếng &amp; xuất trọn bộ MP4 hoàn chỉnh.</div>
+      </div>
+      <div class="oneclick-controls">
+        <select id="oneclick-channel" class="v5-select" style="min-width:250px;flex:1;" onchange="syncOneClickChannel(this.value)"></select>
+        <input id="oneclick-topic" class="v5-input" style="min-width:230px;flex:1.2;" placeholder="Chủ đề gợi ý (Bỏ trống = AI tự tìm Series hay nhất)" />
+        <button type="button" id="btn-oneclick-series" class="btn btn-oneclick-hero" onclick="openOneClickSeriesModal()">
+          ⚡ Bấm Lấy Lệnh Làm Trọn Bộ Series (A → Z)
+        </button>
+      </div>
+    </section>
+
+    <nav class="nav-tabs">
+      <button type="button" class="v5-tab-btn active" data-tab="tab-fleet" onclick="switchTab('tab-fleet')">
+        🎯 Trọng Tâm Đang Chạy <span class="v5-badge-count" id="badge-focus-count">1</span>
+      </button>
+      <button type="button" class="v5-tab-btn v7-pro-tab-btn" data-tab="tab-v7-cast" onclick="switchTab('tab-v7-cast')">
+        🎭 Xưởng Nhân Vật &amp; Bối Cảnh <span class="v5-badge-count v7-badge-gold" id="badge-v7-cast">21</span>
+      </button>
+      <button type="button" class="v5-tab-btn v7-pro-tab-btn" data-tab="tab-v7-director" onclick="switchTab('tab-v7-director')">
+        🎞️ Bàn Đạo Diễn Cảnh &amp; Timeline V7 <span class="v5-badge-count v7-badge-gold" id="badge-v7-director">12/12 PRO</span>
+      </button>
+      <button type="button" class="v5-tab-btn v7-pro-tab-btn" data-tab="tab-v7-radar" onclick="switchTab('tab-v7-radar')">
+        📡 Radar Đối Thủ Triệu Sub <span class="v5-badge-count v7-badge-cyan" id="badge-v7-radar">V7 TWIN</span>
+      </button>
+      <button type="button" class="v5-tab-btn v7-pro-tab-btn" data-tab="tab-v8-styles" onclick="switchTab('tab-v8-styles'); if(window.onV8StylesTabActivated) window.onV8StylesTabActivated();">
+        🎨 Kho 20 Phong Cách 10×10 &amp; Sa Bàn GIS <span class="v5-badge-count v7-badge-gold" id="badge-v8-styles">10×10 V8</span>
+      </button>
+      <button type="button" class="v5-tab-btn" data-tab="tab-studio" onclick="switchTab('tab-studio')">
+        🎬 Xưởng Sản Xuất Video <span class="v5-badge-count" id="badge-specs-ready">0</span>
+      </button>
+      <button type="button" class="v5-tab-btn" data-tab="tab-review" onclick="switchTab('tab-review')">
+        ✅ Duyệt MP4 <span class="v5-badge-count" id="badge-review-count">0</span>
+      </button>
+      <button type="button" class="v5-tab-btn" data-tab="tab-channels" onclick="switchTab('tab-channels')">
+        🗂️ Đội Hình 38 Kênh <span class="v5-badge-count" id="badge-channels-count">38</span>
+      </button>
+      <button type="button" class="v5-tab-btn" data-tab="tab-catalog" onclick="switchTab('tab-catalog')">
+        📊 Kho Video <span class="v5-badge-count" id="badge-videos-count">0</span>
+      </button>
+    </nav>
+
+    <!-- Tab 1: Focus Command (Active + Canary + Wave 1 Ready) -->
+    <section id="tab-fleet" class="tab-pane active">
+      <div id="focus-kpi-grid" class="kpi-grid"></div>
+      <div class="section-head">
+        <div>
+          <div class="section-title">Kênh Đang Mở (ACTIVE / CANARY)</div>
+          <div class="section-sub">Mặc định ẩn 37 kênh Standby để tập trung tối đa vào kênh có view</div>
+        </div>
+      </div>
+      <div id="focus-active-grid" class="cards-grid-2"></div>
+
+      <div class="section-head" style="margin-top:8px;">
+        <div>
+          <div class="section-title">🚀 Sóng 1 Sẵn Sàng Mở Thử Nghiệm Short V4</div>
+          <div class="section-sub">4 kênh VN có chất liệu 3D/GIS mạnh nhất để nhân bản công thức Sử Kể Lại</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-amber" onclick="updateWaveValve('wave_1','CANARY')">🟡 Bật Cả Sóng 1 -> Canary</button>
+          <button type="button" class="btn btn-sm" onclick="updateWaveValve('wave_1','STANDBY')">⏸️ Đưa Sóng 1 Về Standby</button>
+        </div>
+      </div>
+      <div id="focus-wave1-grid" class="cards-grid-4"></div>
+    </section>
+
+    <!-- Tab 2: Simplified 3-Step Spec Queue & Video Producer -->
+    <section id="tab-studio" class="tab-pane">
+      <div class="steps-strip">
+        <div class="step-pill">
+          <strong>1️⃣ Bước 1: Soạn hoặc chọn kịch bản</strong>
+          Hệ thống tự gom sẵn toàn bộ kịch bản đã soạn (bao gồm ep22–ep28) vào bảng ngay bên dưới.
+        </div>
+        <div class="step-pill">
+          <strong>2️⃣ Bước 2: Tick chọn &amp; bấm Sản Xuất</strong>
+          Chọn 1 hoặc nhiều tập bạn muốn làm rồi bấm nút <em>Sản Xuất Video Đã Chọn</em> (chạy tuần tự an toàn).
+        </div>
+        <div class="step-pill">
+          <strong>3️⃣ Bước 3: Xem thử MP4 &amp; Duyệt Đăng</strong>
+          Khi hoàn tất, bấm <em>Xem MP4</em> ngay tại dòng hoặc mở tab <em>Duyệt MP4</em> để kiểm tra và đăng YouTube.
+        </div>
+      </div>
+
+      <!-- Spec Queue Card -->
+      <div class="card" style="margin-bottom:18px;">
+        <div class="section-head">
+          <div>
+            <div class="section-title">📚 Các Bộ Series &amp; Kho Kịch Bản Đã Soạn</div>
+            <div class="section-sub">Chọn một Bộ Series để lọc nhanh các tập cùng mạch truyện, hoặc tick các tập bên dưới rồi bấm Sản Xuất hàng loạt.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="refreshSpecQueue()">🔄 Làm mới danh sách</button>
+          </div>
+        </div>
+
+        <div id="studio-runner-panel"></div>
+        <div id="series-cards-strip" class="series-cards-strip"></div>
+
+        <div class="spec-toolbar">
+          <div class="spec-pills">
+            <select id="spec-filter-channel" class="v5-select" style="width:205px;" onchange="renderSpecQueue()">
+              <option value="ALL">Tất cả 38 kênh</option>
+            </select>
+            <select id="spec-filter-series" class="v5-select" style="width:240px;" onchange="renderSpecQueue()">
+              <option value="ALL">Tất cả Bộ Series &amp; Tập lẻ</option>
+            </select>
+            <button type="button" class="btn btn-sm spec-filter-btn active" data-spec-status="READY" onclick="setSpecStatusFilter('READY')">
+              📝 Chờ sản xuất (<span id="spec-cnt-ready">0</span>)
+            </button>
+            <button type="button" class="btn btn-sm spec-filter-btn" data-spec-status="RUNNING" onclick="setSpecStatusFilter('RUNNING')">
+              ⏳ Đang chạy (<span id="spec-cnt-running">0</span>)
+            </button>
+            <button type="button" class="btn btn-sm spec-filter-btn" data-spec-status="RENDERED" onclick="setSpecStatusFilter('RENDERED')">
+              ✅ Đã có MP4 (<span id="spec-cnt-rendered">0</span>)
+            </button>
+            <button type="button" class="btn btn-sm spec-filter-btn" data-spec-status="ALL" onclick="setSpecStatusFilter('ALL')">
+              Tất cả (<span id="spec-cnt-all">0</span>)
+            </button>
+          </div>
+          <input id="spec-search" class="v5-input" style="max-width:220px;" placeholder="Tìm tên tập / chủ đề..." oninput="renderSpecQueue()" />
+        </div>
+
+        <div class="spec-batch-bar">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:#f8fafc;">
+            <input type="checkbox" id="spec-select-all" class="spec-checkbox" onchange="toggleSelectAllVisibleSpecs(this.checked)" />
+            <span>Chọn tất cả đang hiện</span>
+            <span class="pill-tag" id="spec-selected-badge">Đã chọn: 0 tập</span>
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btn-produce-selected" onclick="produceSelectedSpecs(false)">
+              🎬 Sản Xuất Video Đã Chọn (<span id="btn-produce-count">0</span>)
+            </button>
+            <button type="button" class="btn btn-sm" onclick="produceSelectedSpecs(true)" title="Kiểm tra nhanh hợp lệ kỹ thuật, không tốn credit Flow/Colab">
+              🧪 Kiểm Tra Nhanh (0 credit)
+            </button>
+            <button type="button" class="btn btn-sm btn-rose" onclick="deleteSelectedDrafts()" title="Chỉ xóa bản nháp chưa render MP4 (tập đã có MP4 được bảo vệ)">
+              🗑️ Xóa Nháp Đã Chọn
+            </button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="v5-table">
+            <thead>
+              <tr>
+                <th style="width:42px;">Chọn</th>
+                <th>Kịch Bản &amp; Bộ Series</th>
+                <th style="width:145px;">Trạng Thái</th>
+                <th style="width:340px;">Thao Tác Nhanh</th>
+              </tr>
+            </thead>
+            <tbody id="studio-specs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Bottom 2 Simple Creation Cards (Series-First AI Authoring + Quick Web Scaffolder) -->
+      <div class="cards-grid-2">
+        <div class="card">
+          <div class="section-title" style="margin-bottom:4px;">📚 Cách 1 (Khuyên Dùng): Nhờ AI Tìm Series &amp; Viết Bộ Kịch Bản</div>
+          <div class="section-sub" style="margin-bottom:12px;">AI tự tìm 1 bộ Series hoàn chỉnh (mặc định 3–5 tập 20 cảnh liên kết nhau, hoặc nhiều hơn nếu cốt truyện dài) -> viết sẵn toàn bộ kịch bản đưa lên bảng trên rồi bạn duyệt &amp; render hàng loạt sau.</div>
+          <div class="form-grid">
+            <div>
+              <label class="field-lbl" for="wf-preset">Chọn chế độ làm việc với AI</label>
+              <select id="wf-preset" class="v5-select" onchange="updateWorkflowPrompt()">
+                <option value="series_render" selected>1. 📚 Tìm Series + Viết kịch bản + Render hàng loạt luôn (A → Z)</option>
+                <option value="series_specs">2. 📚 Tìm đề tài Series &amp; Viết trọn bộ kịch bản (Duyệt xong mới render)</option>
+                <option value="batch_specs">3. 📄 Viết các tập Short độc lập (Mỗi tập 1 chủ đề riêng)</option>
+                <option value="selected_clone_en">4. 🌐 Dịch mượt bộ kịch bản VN đang tick chọn sang Tiếng Anh</option>
+                <option value="qa_council">5. ✅ Kiểm tra chất lượng âm thanh/hình ảnh trước khi đăng</option>
+              </select>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <label class="field-lbl" for="wf-series-mode">Số tập trong Bộ Series</label>
+                <select id="wf-series-mode" class="v5-select" onchange="updateWorkflowPrompt()">
+                  <option value="auto_3_5" selected>Tự cân đối 3–5 tập theo tình tiết (Khuyên dùng)</option>
+                  <option value="custom">Tự chọn số tập cụ thể (3–15 tập)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl" for="wf-count">Số tập cụ thể (3–20)</label>
+                <input id="wf-count" type="number" min="1" max="20" value="4" class="v5-input" oninput="const sm=document.getElementById('wf-series-mode'); if(sm) sm.value='custom'; updateWorkflowPrompt()" />
+              </div>
+            </div>
+            <div>
+              <label class="field-lbl" for="wf-series-topic">Ý tưởng / Chủ đề lớn cho Series (Tùy chọn — Bỏ trống = AI tự tìm hay nhất)</label>
+              <input id="wf-series-topic" class="v5-input" placeholder="Ví dụ: Chiến dịch Chi Lăng - Xương Giang 1427, hoặc Triều đại Nhà Hồ..." oninput="updateWorkflowPrompt()" />
+            </div>
+
+            <div id="wf-human-summary" class="wf-summary-box"></div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" onclick="copyWorkflowPrompt()">📋 Copy Yêu Cầu Dán Vào Chat AI</button>
+            </div>
+
+            <details class="soft-details">
+              <summary>🔧 Tùy chọn nâng cao (Xem lệnh AI &amp; Nhân bản thủ công bằng đường dẫn)</summary>
+              <div class="form-grid" style="margin-top:10px;">
+                <div>
+                  <label class="field-lbl" for="wf-prompt-preview">Câu lệnh gửi AI Antigravity</label>
+                  <input id="wf-prompt-preview" class="v5-input" readonly />
+                </div>
+                <div>
+                  <label class="field-lbl" for="clone-vn-spec-path">Đường dẫn file kịch bản VN (nếu muốn gõ tay)</label>
+                  <input id="clone-vn-spec-path" class="v5-input" placeholder="Gợi ý: Hãy bấm nút 🌐 Nhân Bản EN ngay trên bảng kịch bản ở trên" oninput="updateWorkflowPrompt()" />
+                </div>
+                <div>
+                  <label class="field-lbl" for="clone-en-title">Tiêu đề Tiếng Anh tùy chọn (&le;55 ký tự)</label>
+                  <input id="clone-en-title" class="v5-input" placeholder="Để trống nếu muốn giữ hoặc dịch tự động sau" />
+                </div>
+                <div>
+                  <button type="button" class="btn btn-emerald btn-sm" onclick="submitCloneTwin()">🌐 Tạo Bản Kịch Bản EN Từ Đường Dẫn</button>
+                </div>
+                <div id="clone-result-box"></div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title" style="margin-bottom:4px;">➕ Cách 2: Tự Tạo Khung Series Hoặc Tập Lẻ Ngay Trên Web</div>
+          <div class="section-sub" style="margin-bottom:12px;">Nếu bạn đã có sẵn tên Bộ Series (3–5 tập) hoặc 1 tập lẻ muốn tự soạn khung rồi sửa lời thoại sau, điền ngay ở đây.</div>
+          <form class="form-grid" onsubmit="submitScaffoldShort(event)">
+            <div class="form-row-2">
+              <div>
+                <label class="field-lbl" for="studio-channel">Chọn Kênh</label>
+                <select id="studio-channel" class="v5-select" onchange="renderStudioTopicChips()"></select>
+              </div>
+              <div>
+                <label class="field-lbl" for="studio-mode">Kiểu Video Short</label>
+                <select id="studio-mode" class="v5-select">
+                  <option value="serialized_detail_short" selected>Kể chuyện chi tiết 5 hồi (~1.5–2 phút · 20 cảnh)</option>
+                  <option value="viral_fast_loop_short">Ngắn gọn gây tò mò (~1 phút · 16 cảnh)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="soft-details" style="border-style:solid;border-color:rgba(167,139,250,0.3);">
+              <label class="field-lbl" for="studio-series-title" style="color:#ddd6fe;">📚 Tạo Trọn Bộ Series (Tùy chọn — Nhập tên Series + mỗi dòng 1 tên tập)</label>
+              <input id="studio-series-title" class="v5-input" style="margin-bottom:8px;" placeholder="Tên Bộ Series (VD: Chiến Dịch Bạch Đằng 1288)" />
+              <textarea id="studio-series-episodes" class="v5-textarea" rows="3" placeholder="Mỗi dòng 1 tiêu đề tập (3–5 dòng):&#10;Bẫy Cọc Gỗ Lim Giấu Dưới Sông Bạch Đằng 1288&#10;Vì Sao Ô Mã Nhi Mắc Mưu Tiến Vào Cửa Sông Lúc Triều Lên?&#10;Trận Phục Kích 1 Buổi Sáng Xóa Sổ Hạm Đội Nguyên Mông"></textarea>
+            </div>
+
+            <div>
+              <div class="field-lbl">Hoặc Chọn Gợi Ý Tập Lẻ Chưa Trùng</div>
+              <div id="studio-topic-chips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            </div>
+            <div>
+              <label class="field-lbl" for="studio-topic">Hoặc Nhập Tên 1 Tập Lẻ (tối đa 55 ký tự — bỏ trống nếu đã nhập Series ở trên)</label>
+              <input id="studio-topic" class="v5-input" placeholder="Ví dụ: Bí Mật Trận Vân Đồn Đốt 170 Thuyền Lương 1288" />
+            </div>
+
+            <details class="soft-details">
+              <summary>⚙️ Tùy chỉnh thêm câu mở đầu &amp; câu hỏi bình luận (Không bắt buộc)</summary>
+              <div class="form-grid" style="margin-top:10px;">
+                <div>
+                  <label class="field-lbl" for="studio-hook">Câu Mở Đầu 3 Giây (Bỏ trống hệ thống tự viết)</label>
+                  <input id="studio-hook" class="v5-input" placeholder="Để trống hệ thống tự tạo câu mở màn thu hút" />
+                </div>
+                <div class="form-row-2">
+                  <div>
+                    <label class="field-lbl" for="studio-opt-a">Lựa chọn bình luận (A)</label>
+                    <input id="studio-opt-a" class="v5-input" placeholder="Ví dụ: Địa hình tự nhiên" />
+                  </div>
+                  <div>
+                    <label class="field-lbl" for="studio-opt-b">Lựa chọn bình luận (B)</label>
+                    <input id="studio-opt-b" class="v5-input" placeholder="Ví dụ: Sai lầm chỉ huy" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div>
+              <button type="submit" class="btn btn-primary">➕ Tạo Kịch Bản &amp; Đưa Lên Bảng Chọn</button>
+            </div>
+          </form>
+          <div id="studio-result-box" style="margin-top:12px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modals: Inline Script Editor & Quick MP4 Preview -->
+    <div id="spec-editor-modal" class="v5-modal-backdrop" onclick="if(event.target===this) closeSpecEditor()">
+      <div class="v5-modal-card">
+        <div class="v5-modal-head">
+          <div>
+            <div class="section-title" id="editor-modal-heading">✏️ Xem &amp; Sửa Kịch Bản</div>
+            <div class="section-sub" id="editor-modal-sub"></div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="closeSpecEditor()">✕ Đóng</button>
+        </div>
+        <div class="v5-modal-body" id="editor-modal-body"></div>
+        <div class="v5-modal-foot">
+          <div id="editor-modal-warnings" style="font-size:12px;color:var(--amber);"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn" onclick="closeSpecEditor()">Hủy</button>
+            <button type="button" class="btn btn-emerald" onclick="saveSpecEditor(false)">💾 Lưu Lại</button>
+            <button type="button" class="btn btn-primary" onclick="saveSpecEditor(true)">🎬 Lưu &amp; Sản Xuất Video Ngay</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="quick-video-modal" class="v5-modal-backdrop" onclick="if(event.target===this) closeQuickVideoModal()">
+      <div class="v5-modal-card" style="width:min(560px,100%);">
+        <div class="v5-modal-head">
+          <div>
+            <div class="section-title" id="quick-video-title">▶️ Xem Thử Video MP4</div>
+            <div class="section-sub" id="quick-video-sub"></div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="closeQuickVideoModal()">✕ Đóng</button>
+        </div>
+        <div class="v5-modal-body">
+          <video id="quick-video-player" class="review-video" style="max-height:520px;" controls playsinline></video>
+        </div>
+        <div class="v5-modal-foot">
+          <span style="font-size:12px;color:var(--muted);">Muốn duyệt đăng lên YouTube? Chuyển sang tab <strong>✅ Duyệt MP4</strong>.</span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="closeQuickVideoModal(); switchTab('tab-review');">Mở Tab Duyệt MP4 ↗</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-Click Series Command Modal -->
+    <div id="oneclick-ai-modal" class="v5-modal-backdrop" onclick="if(event.target===this) closeOneClickSeriesModal()">
+      <div class="v5-modal-card" style="width:min(720px,100%);">
+        <div class="v5-modal-head">
+          <div>
+            <div class="section-title" id="oneclick-modal-heading">🚀 Lệnh AI Làm Trọn Bộ Series (A → Z)</div>
+            <div class="section-sub" id="oneclick-modal-channel-sub"></div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="closeOneClickSeriesModal()">✕ Đóng</button>
+        </div>
+        <div class="v5-modal-body">
+          <div id="oneclick-copy-banner" class="oneclick-status-ok">
+            ✅ Đã tự động Copy lệnh! Giờ bạn chỉ cần qua ô Chat AI bấm <strong>Ctrl + V</strong> rồi <strong>Enter</strong>.
+          </div>
+          <div class="oneclick-mode-pills">
+            <button type="button" id="btn-oneclick-mode-render" class="btn btn-sm btn-primary" onclick="setOneClickModalMode(true)">
+              🎬 Làm hết từ A → Z ra thành phẩm MP4 (Khuyên dùng)
+            </button>
+            <button type="button" id="btn-oneclick-mode-script" class="btn btn-sm" onclick="setOneClickModalMode(false)">
+              📝 Chỉ tìm Series &amp; viết kịch bản trước (Chưa xuất MP4)
+            </button>
+          </div>
+          <div>
+            <label class="field-lbl" for="oneclick-cmd-box">Lệnh dán vào Chat AI Antigravity</label>
+            <textarea id="oneclick-cmd-box" class="v5-textarea" rows="3" readonly onclick="this.select()"></textarea>
+          </div>
+          <ul class="oneclick-steps-list">
+            <li>1️⃣ AI tự đọc Playbook kênh đã chọn và tìm Bộ Series 3–5 tập không trùng lặp các video đã làm.</li>
+            <li>2️⃣ AI viết trọn bộ kịch bản Short V4 (~1.5–2 phút/tập) liên kết mạch truyện mượt mà.</li>
+            <li id="oneclick-step3-li">3️⃣ AI tự chạy lồng tiếng Colab T4, dựng hình Flow CDP &amp; ghép ra file MP4 hoàn chỉnh vào mục <strong>✅ Duyệt MP4</strong>.</li>
+          </ul>
+        </div>
+        <div class="v5-modal-foot">
+          <span style="font-size:12px;color:var(--muted);">Chạy tuần tự an toàn RAM/GPU (không gây treo máy).</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn" onclick="closeOneClickSeriesModal()">Đóng</button>
+            <button type="button" class="btn btn-primary" onclick="copyOneClickModalCommand()">📋 Copy Lại Lệnh Này</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Review Player -->
+    <section id="tab-review" class="tab-pane">
+      <div class="section-head">
+        <div class="section-title">Kiểm Duyệt MP4 2K &amp; Xuất Bản</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm btn-amber" onclick="v5State.reviewFilter='PENDING_REVIEW';renderReviewTheater()">Chờ Duyệt</button>
+          <button type="button" class="btn btn-sm btn-emerald" onclick="v5State.reviewFilter='APPROVED';renderReviewTheater()">Đã Duyệt</button>
+          <button type="button" class="btn btn-sm" onclick="v5State.reviewFilter='ALL';renderReviewTheater()">Tất Cả</button>
+        </div>
+      </div>
+      <div id="review-grid" class="review-grid"></div>
+    </section>
+
+    <!-- Tab 4: 38-Channel Valve Matrix -->
+    <section id="tab-channels" class="tab-pane">
+      <div class="v5-filters-row">
+        <input id="ch-search" class="v5-input" style="max-width:240px;" placeholder="Tìm kênh / handle..." oninput="renderChannelsMatrix()" />
+        <select id="ch-state-filter" class="v5-select" style="max-width:190px;" onchange="renderChannelsMatrix()">
+          <option value="ALL">Tất cả trạng thái (38)</option>
+          <option value="OPEN">Chỉ kênh đang mở (Active/Canary)</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="CANARY">CANARY</option>
+          <option value="STANDBY">STANDBY</option>
+          <option value="NEEDS_AUTH">NEEDS_AUTH</option>
+        </select>
+        <select id="ch-wave-filter" class="v5-select" style="max-width:190px;" onchange="renderChannelsMatrix()">
+          <option value="ALL">Tất cả sóng (0..5)</option>
+          <option value="wave_0">Sóng 0 (Chủ lực)</option>
+          <option value="wave_1">Sóng 1 (VN Mũi nhọn)</option>
+          <option value="wave_2">Sóng 2 (VN Tín hiệu cao)</option>
+          <option value="wave_3">Sóng 3 (VN Mở rộng)</option>
+          <option value="wave_4">Sóng 4 (EN Mũi nhọn)</option>
+          <option value="wave_5">Sóng 5 (EN Mở rộng)</option>
+        </select>
+        <select id="ch-arch-filter" class="v5-select" style="max-width:230px;" onchange="renderChannelsMatrix()">
+          <option value="ALL">Tất cả 5 Hệ Ngách</option>
+          <option value="archetype_1_forensic_noir">1. Điều Tra Noir</option>
+          <option value="archetype_2_geopolitics_history">2. Sử, Địa Chính Trị &amp; Thảm Họa</option>
+          <option value="archetype_3_science_xray">3. Khoa Học &amp; Cơ Thể</option>
+          <option value="archetype_4_doodle_explainer">4. Tâm Lý, Tài Chính &amp; AI</option>
+          <option value="archetype_5_mindful_healing">5. Chánh Niệm &amp; Minh Triết</option>
+        </select>
+        <select id="ch-lang-filter" class="v5-select" style="max-width:150px;" onchange="renderChannelsMatrix()">
+          <option value="ALL">VN + EN (38)</option>
+          <option value="vi">VN (20)</option>
+          <option value="en">EN (18)</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="v5-table">
+          <thead>
+            <tr>
+              <th>Kênh</th>
+              <th>Đợt Sóng</th>
+              <th>Hệ Ngách &amp; Song Sinh</th>
+              <th>Hiệu Suất</th>
+              <th>Van Đóng/Mở</th>
+              <th>Hành Động</th>
+            </tr>
+          </thead>
+          <tbody id="v5-channels-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 5: Video Catalog -->
+    <section id="tab-catalog" class="tab-pane">
+      <div class="filters-row">
+        <input id="cat-search" class="v5-input" style="max-width:260px;" placeholder="Tìm tiêu đề / mã video..." oninput="renderVideoCatalog()" />
+        <select id="cat-format-filter" class="v5-select" style="max-width:170px;" onchange="renderVideoCatalog()">
+          <option value="ALL">Tất cả định dạng</option>
+          <option value="short">Chỉ Short 9:16</option>
+          <option value="long">Chỉ Long 16:9</option>
+        </select>
+        <select id="cat-sort-filter" class="v5-select" style="max-width:190px;" onchange="renderVideoCatalog()">
+          <option value="views">Sắp xếp: Views cao nhất</option>
+          <option value="newest">Sắp xếp: Mới nhất</option>
+        </select>
+        <button type="button" class="btn btn-sm" onclick="exportFilteredVideosCsv()">📥 Xuất CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table class="v5-table">
+          <thead>
+            <tr>
+              <th>Video</th>
+              <th>Định Dạng</th>
+              <th>Kênh</th>
+              <th>Lượt Xem</th>
+              <th>Thích</th>
+              <th>Link</th>
+            </tr>
+          </thead>
+          <tbody id="v5-catalog-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- STUDIO V7 PRO • TAB 1: XƯỞNG NHÂN VẬT & BỐI CẢNH LỊCH SỬ             -->
+    <!-- ===================================================================== -->
+    <section id="tab-v7-cast" class="tab-pane v7-cinema-pane">
+      <div class="v7-hero-banner">
+        <div class="v7-hero-left">
+          <div class="v7-eyebrow">STUDIO V7 • HISTORICAL CONTINUITY &amp; WARDROBE LOCK</div>
+          <h2 class="v7-hero-title">🎭 Xưởng Nhân Vật &amp; Bối Cảnh Lịch Sử Đại Việt</h2>
+          <p class="v7-hero-desc">Khóa đồng nhất Khuôn Mặt 35mm, Giáp Trụ Đúng Triều Đại, Binh Khí Đặc Trưng &amp; Bảng Ánh Sáng Điện Ảnh — Chặn tuyệt đối lỗi lai tạp Samurai / Âu châu / Bím tóc Mãn Thanh.</p>
+        </div>
+        <div class="v7-hero-actions">
+          <div class="v7-ep-target-box">
+            <span class="v7-mini-lbl">Tập Phim Đang Mở</span>
+            <select id="v7-cast-target-ep" class="v7-select" onchange="onV7CastEpisodeTargetChange(this.value)"></select>
+          </div>
+          <button type="button" class="v7-btn v7-btn-cyan" onclick="applySelectedCastToActiveEpisode()">
+            🎬 Đưa Vào Tập Phim Đang Mở (<span id="v7-selected-cast-cnt">0</span>)
+          </button>
+          <button type="button" class="v7-btn v7-btn-gold" onclick="openV7CharacterDrawer(null)">
+            ➕ Thêm Hồ Sơ Nhân Vật
+          </button>
+        </div>
+      </div>
+
+      <div class="v7-filter-bar" id="v7-cast-filter-bar">
+        <div class="v7-pill-group" id="v7-dynasty-pills">
+          <button type="button" class="v7-filter-pill active" data-cast-filter="ALL" onclick="setV7CastFilter('ALL')">Tất cả</button>
+          <button type="button" class="v7-filter-pill" data-cast-filter="dai_viet" onclick="setV7CastFilter('dai_viet')">Đại Việt Anh Hùng</button>
+          <button type="button" class="v7-filter-pill" data-cast-filter="opposing" onclick="setV7CastFilter('opposing')">Tướng Đối Phương</button>
+          <button type="button" class="v7-filter-pill" data-cast-filter="ngo_dinh_le" onclick="setV7CastFilter('ngo_dinh_le')">Ngô–Đinh–Tiền Lê</button>
+          <button type="button" class="v7-filter-pill" data-cast-filter="ly_tran" onclick="setV7CastFilter('ly_tran')">Lý–Trần</button>
+          <button type="button" class="v7-filter-pill" data-cast-filter="le_tayson" onclick="setV7CastFilter('le_tayson')">Lê Sơ–Tây Sơn</button>
+        </div>
+        <div class="v7-search-wrap">
+          <input id="v7-cast-search" class="v7-input" placeholder="🔍 Tìm nhân vật, triều đại, giáp trụ, binh khí..." oninput="renderV7CastVault()" />
+        </div>
+      </div>
+
+      <div id="v7-cast-kpi-strip" class="v7-kpi-strip"></div>
+
+      <div id="v7-character-grid" class="v7-character-grid"></div>
+
+      <div class="v7-subsection-head">
+        <div>
+          <div class="v7-eyebrow">LOCATIONS BIBLE &amp; 35MM CINEMA SETS</div>
+          <h3 class="v7-subsection-title">🏯 Bối Cảnh Chiến Trường &amp; Cung Điện Chuẩn Triều Đại</h3>
+          <div class="v7-subsection-sub">Thiết lập khóa ánh sáng (Lighting Setup), bầu không khí (Atmosphere Lock) &amp; cặp tiêu cự ống kính (Camera Lens Pairings).</div>
+        </div>
+      </div>
+      <div id="v7-sets-grid" class="v7-sets-grid"></div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- STUDIO V7 PRO • TAB 2: BÀN ĐẠO DIỄN CẢNH & TIMELINE NLE V7            -->
+    <!-- ===================================================================== -->
+    <section id="tab-v7-director" class="tab-pane v7-cinema-pane">
+      <!-- Top Director Command Bar -->
+      <div class="v7-director-cmd-bar" id="v7-director-cmd-bar">
+        <div class="v7-cmd-ep-group">
+          <div class="v7-mini-lbl">TẬP PHIM ĐẠO DIỄN V7 / V6</div>
+          <select id="v7-director-ep-select" class="v7-select v7-ep-select-lg" onchange="selectV7DirectorEpisode(this.value)"></select>
+          <div id="v7-ep-meta-pills" class="v7-ep-meta-pills"></div>
+        </div>
+
+        <div class="v7-cmd-score-group" onclick="toggleV7GatesDrawer()" title="Bấm để xem chi tiết 12 Cổng Chuẩn Triệu Sub &amp; Kết quả 4 Bộ Linter">
+          <div id="v7-readiness-ring" class="v7-readiness-ring"></div>
+          <div class="v7-score-copy">
+            <div class="v7-score-title" id="v7-readiness-label">12/12 • 100% PRO</div>
+            <div class="v7-score-sub" id="v7-readiness-sub">Chuẩn Điện Ảnh Triệu Sub · Bấm xem 12 cổng</div>
+          </div>
+        </div>
+
+        <div class="v7-cmd-actions">
+          <button type="button" class="v7-btn v7-btn-cyan" id="btn-v7-lint" onclick="runV7HistoricalLinters()">
+            ⚡ Chạy 4 Bộ Linter Chuẩn Sử Học
+          </button>
+          <button type="button" class="v7-btn v7-btn-emerald" id="btn-v7-save" onclick="saveV7DirectorChanges()">
+            💾 Lưu Thay Đổi Cảnh
+          </button>
+          <button type="button" class="v7-btn v7-btn-primary-nle" id="btn-v7-render" onclick="enqueueV7Render2K()">
+            🎬 Đưa Vào Hàng Đợi Render 2K
+          </button>
+          <button type="button" class="v7-btn v7-btn-gold" id="btn-v7-scaffold" onclick="openV7ScaffoldModal()">
+            ✨ Tạo Tập V7 Mới Theo Công Thức Đối Thủ
+          </button>
+        </div>
+      </div>
+
+      <!-- 12-Gate Readiness & 4-Linter Live Strip -->
+      <div id="v7-gates-drawer" class="v7-gates-drawer"></div>
+
+      <!-- 3-Pane Pro NLE Layout -->
+      <div class="v7-nle-grid">
+        <!-- LEFT PANE: 20-Beat Storyboard Grid -->
+        <aside class="v7-nle-pane v7-storyboard-pane">
+          <div class="v7-pane-header">
+            <div>
+              <div class="v7-pane-title">🎞️ Storyboard Cảnh (<span id="v7-sb-count">20</span> Beats)</div>
+              <div class="v7-pane-sub" id="v7-sb-sub">Chuẩn 5 góc máy luân phiên · 0% smoothleft</div>
+            </div>
+            <select id="v7-sb-filter" class="v7-select v7-select-xs" onchange="renderV7StoryboardList()">
+              <option value="ALL">Tất cả cảnh</option>
+              <option value="SUBCUT">Có Sub-Cut Zoom</option>
+              <option value="HUD">Có Thẻ HUD</option>
+              <option value="CLIMAX">Cao trào / Hook</option>
+            </select>
+          </div>
+          <div id="v7-storyboard-list" class="v7-storyboard-list"></div>
+        </aside>
+
+        <!-- CENTER PANE: Dual Cinema Monitor + 5-Track Synchronized Timeline -->
+        <div class="v7-nle-center-col">
+          <div class="v7-nle-pane v7-monitor-pane">
+            <div class="v7-monitor-toolbar">
+              <div class="v7-mon-modes" id="v7-mon-modes">
+                <button type="button" class="v7-mon-btn active" data-mon-mode="frame_crop" onclick="setV7MonitorMode('frame_crop')">
+                  🎯 Khung 2K + Hộp Cắt Sub-Cut
+                </button>
+                <button type="button" class="v7-mon-btn" data-mon-mode="beat_clip" onclick="setV7MonitorMode('beat_clip')">
+                  🎞️ Clip Cảnh (clip_XX.mp4)
+                </button>
+                <button type="button" class="v7-mon-btn" data-mon-mode="master_mp4" onclick="setV7MonitorMode('master_mp4')">
+                  🎬 Bản Master 2K (final_short_2k.mp4)
+                </button>
+              </div>
+              <div class="v7-guide-toggles">
+                <label class="v7-guide-chk"><input type="checkbox" checked onchange="toggleV7Guide('crop', this.checked)" /> Khung Vàng Sub-Cut</label>
+                <label class="v7-guide-chk"><input type="checkbox" checked onchange="toggleV7Guide('sub', this.checked)" /> VietSub 660</label>
+                <label class="v7-guide-chk"><input type="checkbox" checked onchange="toggleV7Guide('hud', this.checked)" /> Vùng HUD</label>
+                <label class="v7-guide-chk"><input type="checkbox" checked onchange="toggleV7Guide('logo', this.checked)" /> Logo W-w-36</label>
+              </div>
+            </div>
+
+            <div class="v7-monitor-stage-wrap">
+              <div class="v7-monitor-stage" id="v7-monitor-stage">
+                <video id="v7-monitor-video" class="v7-monitor-media" playsinline controls style="display:none;"></video>
+                <img id="v7-monitor-img" class="v7-monitor-media" alt="2K Cinema Beat Frame" style="display:none;" />
+                <div id="v7-monitor-blueprint" class="v7-monitor-blueprint"></div>
+
+                <!-- Safe Zones & Interactive Golden Sub-Cut Crop Box -->
+                <div id="v7-guide-thirds" class="v7-guide-thirds"></div>
+                <div id="v7-guide-hud" class="v7-guide-hud-zone"></div>
+                <div id="v7-guide-crop" class="v7-golden-crop-box" title="Kéo chuột để chỉnh tâm cắt Sub-Cut (focus_cx, focus_cy) theo thời gian thực">
+                  <span class="v7-crop-corner tl"></span>
+                  <span class="v7-crop-corner tr"></span>
+                  <span class="v7-crop-corner bl"></span>
+                  <span class="v7-crop-corner br"></span>
+                  <div class="v7-crop-crosshair"></div>
+                  <div class="v7-crop-tag" id="v7-crop-tag">SUB-CUT 1.32x · @48%</div>
+                </div>
+                <div id="v7-guide-sub" class="v7-guide-sub-zone">
+                  <div class="v7-sub-zone-lbl">SAFE ZONE VIETSUB · MarginV=660 (62%–74% Y)</div>
+                  <div class="v7-sub-live-preview" id="v7-sub-live-preview"></div>
+                </div>
+                <div id="v7-guide-logo" class="v7-guide-logo-box">
+                  <span>LOGO</span>
+                  <small>W-w-36:H-h-36</small>
+                </div>
+              </div>
+
+              <div class="v7-monitor-side-telemetry" id="v7-monitor-telemetry"></div>
+            </div>
+
+            <div class="v7-transport-bar">
+              <div class="v7-transport-btns">
+                <button type="button" class="v7-btn v7-btn-xs" onclick="stepV7Beat(-1)">⏮ Cảnh Trước</button>
+                <button type="button" class="v7-btn v7-btn-xs v7-btn-gold" id="btn-v7-preview-zoom" onclick="previewV7SubCutPunchIn()">▶ Xem Thử Cú Máy Sub-Cut</button>
+                <button type="button" class="v7-btn v7-btn-xs" onclick="stepV7Beat(1)">Cảnh Sau ⏭</button>
+              </div>
+              <div class="v7-timecode-readout" id="v7-timecode-readout">TC 00:00.0 – 00:04.1 / 01:27.8 · 1440×2560 @ 30fps</div>
+            </div>
+          </div>
+
+          <!-- 5-Track Synchronized Visual Timeline -->
+          <div class="v7-nle-pane v7-timeline-pane">
+            <div class="v7-pane-header v7-timeline-header">
+              <div class="v7-pane-title">🎛️ Multi-Track Cinema Timeline V7 (5 Tầng Đồng Bộ Khung Hình &amp; Âm Thanh)</div>
+              <div class="v7-timeline-legend" id="v7-timeline-stats"></div>
+            </div>
+            <div id="v7-multitrack-container" class="v7-multitrack-container"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT PANE: Pro Scene, Camera, HUD, Cast & Prompt Inspector -->
+        <aside class="v7-nle-pane v7-inspector-pane">
+          <div class="v7-pane-header">
+            <div>
+              <div class="v7-pane-title" id="v7-insp-title">🎛️ Inspector Cảnh B00</div>
+              <div class="v7-pane-sub" id="v7-insp-sub">Chỉnh sửa trực tiếp Tham số Máy quay, HUD, Nhân vật &amp; Prompt 35mm</div>
+            </div>
+            <span id="v7-dirty-badge" class="v7-sync-pill">✓ Đã đồng bộ</span>
+          </div>
+          <div id="v7-inspector-body" class="v7-inspector-body"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- STUDIO V7 PRO • TAB 3: RADAR ĐỐI THỦ TRIỆU SUB                        -->
+    <!-- ===================================================================== -->
+    <section id="tab-v7-radar" class="tab-pane v7-cinema-pane">
+      <div class="v7-hero-banner">
+        <div class="v7-hero-left">
+          <div class="v7-eyebrow">MILLION-SUB FORENSIC BENCHMARK &amp; MODEL-TWIN ENGINE</div>
+          <h2 class="v7-hero-title">📡 Radar Giải Phẫu Đối Thủ Triệu Sub Toàn Cầu &amp; Việt Nam</h2>
+          <p class="v7-hero-desc">Đối chiếu định lượng V5 vs V6 vs V7 với @AIHistorianOfficial (15.7M), @ChloeVSHistory, @Yarnhub / @Knowledgia / @Eastory (18M) &amp; @DongMauViet (3.6M) — Bấm 1 chạm dựng ngay Tập V7 từ kho ý tưởng triệu view.</p>
+        </div>
+        <div class="v7-hero-actions">
+          <button type="button" class="v7-btn v7-btn-gold" onclick="openV7ScaffoldModal()">
+            ✨ Tạo Tập V7 Mới Từ Công Thức Đối Thủ
+          </button>
+        </div>
+      </div>
+
+      <!-- V5 vs V6 vs V7 vs Model-Twin Benchmark Scorecard -->
+      <div id="v7-benchmark-scorecard" class="v7-benchmark-grid"></div>
+
+      <!-- Crowned Model-Twin Deep-Dive Cards -->
+      <div class="v7-subsection-head">
+        <div>
+          <div class="v7-eyebrow">CROWNED MODEL-TWINS &amp; COMPETITOR SLICES</div>
+          <h3 class="v7-subsection-title">👑 Hồ Sơ Giải Phẫu Các Kênh Lịch Sử Triệu Sub</h3>
+        </div>
+        <div class="v7-pill-group" id="v7-radar-filter-pills">
+          <button type="button" class="v7-filter-pill active" data-radar-filter="ALL" onclick="setV7RadarFilter('ALL')">Tất cả kênh</button>
+          <button type="button" class="v7-filter-pill" data-radar-filter="CROWNED" onclick="setV7RadarFilter('CROWNED')">Top 4 Model-Twins</button>
+          <button type="button" class="v7-filter-pill" data-radar-filter="GLOBAL" onclick="setV7RadarFilter('GLOBAL')">Quốc Tế (Global)</button>
+          <button type="button" class="v7-filter-pill" data-radar-filter="VN" onclick="setV7RadarFilter('VN')">Sử Việt Nội Địa (VN)</button>
+        </div>
+      </div>
+      <div id="v7-competitor-cards-grid" class="v7-competitor-grid"></div>
+
+      <!-- Viral Topic Ideas Matrix -->
+      <div class="v7-subsection-head" style="margin-top:24px;">
+        <div>
+          <div class="v7-eyebrow">1-CLICK V7 EPISODE GENERATOR MATRIX</div>
+          <h3 class="v7-subsection-title">🔥 Ma Trận Ý Tưởng Lịch Sử Triệu View Cho @SuKeLaiVN</h3>
+          <div class="v7-subsection-sub">Mỗi đề tài đã được đối chiếu cấu trúc nghịch lý chiến thuật, từ khóa Thumbnail 2–4 chữ IN HOA &amp; dàn nhân vật từ Kho Nhân Vật.</div>
+        </div>
+        <input id="v7-topic-matrix-search" class="v7-input" style="max-width:280px;" placeholder="🔍 Tìm trận đánh, nhân vật, đối thủ mẫu..." oninput="renderV7TopicIdeasMatrix()" />
+      </div>
+      <div id="v7-viral-topics-matrix" class="v7-topics-matrix-grid"></div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- STUDIO V8 PRO • TAB 4: KHO 20 PHONG CÁCH 10×10 & SA BÀN GIS V8        -->
+    <!-- ===================================================================== -->
+    <section id="tab-v8-styles" class="tab-pane v7-cinema-pane">
+      <div class="v7-hero-banner">
+        <div class="v7-hero-left">
+          <div class="v7-eyebrow">10 SHORT (9:16) × 10 LONG (16:9) MASTERPIECE SUITE · KODAK 35MM LUTS · 48KHZ DSP · GIS V8</div>
+          <h2 class="v7-hero-title">🎨 Kho 20 Phong Cách Lịch Sử 10×10 &amp; Sa Bàn Bản Đồ Chiến Thuật GIS V8</h2>
+          <p class="v7-hero-desc">Trọn bộ 10 phong cách Short 9:16 (<code>S01..S10</code>) × 10 phong cách Long 16:9 V10 Zero-Box (<code>L01..L10</code>), phối sẵn 10 LUT phim nhựa 35mm, 20 không gian âm học 48kHz, 100 tiêu đề CTR cao &amp; Sa Bàn Tác Chiến GIS 5 chiến dịch Đại Việt.</p>
+        </div>
+        <div class="v7-hero-actions">
+          <div class="v7-ep-target-box">
+            <label class="v7-mini-lbl" for="v8-target-ep-select">Tập phim đích để áp dụng nhanh</label>
+            <select id="v8-target-ep-select" class="v7-select" onchange="onV8TargetEpisodeChange(this.value)"></select>
+          </div>
+          <button type="button" class="v7-btn v7-btn-gold" onclick="openV7ScaffoldModal()">
+            ✨ Dựng Tập Mới Tùy Chỉnh (S01..L10)
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div id="v8-styles-kpi-strip" class="v8-kpi-strip"></div>
+
+      <!-- Interactive Sa Bàn Bản Đồ Chiến Thuật GIS V8 Previewer -->
+      <div class="v8-gis-workbench">
+        <div class="v8-gis-header">
+          <div>
+            <div class="v7-eyebrow">LIVE PROCEDURAL TOPOGRAPHIC CARTOGRAPHY · ZERO-SMOKE 30FPS</div>
+            <h3 class="v7-subsection-title">🗺️ Sa Bàn Bản Đồ Chiến Thuật GIS V8 (Xem Thử Trực Tiếp &lt;120ms)</h3>
+          </div>
+          <div class="v8-gis-campaign-pills" id="v8-gis-campaign-pills">
+            <button type="button" class="v7-filter-pill active" data-gis-preset="bach_dang_1288" onclick="setV8GisPreset('bach_dang_1288')">⚓ Bạch Đằng 1288</button>
+            <button type="button" class="v7-filter-pill" data-gis-preset="chi_lang_1427" onclick="setV8GisPreset('chi_lang_1427')">⛰️ Chi Lăng 1427</button>
+            <button type="button" class="v7-filter-pill" data-gis-preset="ngoc_hoi_dong_da_1789" onclick="setV8GisPreset('ngoc_hoi_dong_da_1789')">🐘 Ngọc Hồi 1789</button>
+            <button type="button" class="v7-filter-pill" data-gis-preset="ung_chau_nhu_nguyet_1075_1077" onclick="setV8GisPreset('ung_chau_nhu_nguyet_1075_1077')">🛡️ Như Nguyệt 1077</button>
+            <button type="button" class="v7-filter-pill" data-gis-preset="rach_gam_xoai_mut_1785" onclick="setV8GisPreset('rach_gam_xoai_mut_1785')">🔥 Rạch Gầm 1785</button>
+          </div>
+        </div>
+
+        <div class="v8-gis-controls-bar">
+          <div class="v7-pill-group">
+            <button type="button" class="v7-mon-btn active" id="v8-gis-asp-9x16" onclick="setV8GisAspect('9x16')">📱 Dọc 9:16 (Short)</button>
+            <button type="button" class="v7-mon-btn" id="v8-gis-asp-16x9" onclick="setV8GisAspect('16x9')">🖥️ Ngang 16:9 (Long V10)</button>
+          </div>
+          <div class="v7-pill-group">
+            <button type="button" class="v7-mon-btn active" id="v8-gis-theme-obsidian" onclick="setV8GisTheme('obsidian_war_room')">🌑 Obsidian War Room</button>
+            <button type="button" class="v7-mon-btn" id="v8-gis-theme-parchment" onclick="setV8GisTheme('imperial_parchment')">📜 Imperial Parchment</button>
+          </div>
+          <label class="v7-guide-chk" style="font-weight:700;color:#fef08a;">
+            <input type="checkbox" id="v8-gis-zoom-chk" checked onchange="setV8GisZoomMatch(this.checked)" />
+            <span>🔭 Cú máy <code>map_camera_zoom_match</code></span>
+          </label>
+          <div class="v8-gis-scrub-box">
+            <button type="button" class="v7-btn v7-btn-xs v7-btn-cyan" id="v8-gis-play-btn" onclick="toggleV8GisAutoScrub()">▶ Chạy Thử Sa Bàn</button>
+            <span class="v8-gis-t-label">Tiến trình <code>t = <strong id="v8-gis-t-val">0.65</strong></code></span>
+            <input type="range" id="v8-gis-slider" min="0" max="1" step="0.01" value="0.65" oninput="onV8GisSliderInput(this.value)" />
+            <div class="v7-pill-group">
+              <button type="button" class="v7-btn v7-btn-xs" onclick="onV8GisSliderInput(0.15)">Pha I</button>
+              <button type="button" class="v7-btn v7-btn-xs" onclick="onV8GisSliderInput(0.55)">Pha II</button>
+              <button type="button" class="v7-btn v7-btn-xs" onclick="onV8GisSliderInput(0.88)">Pha III</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="v8-gis-body">
+          <div class="v8-gis-stage-wrap">
+            <div class="v8-gis-stage" id="v8-gis-stage">
+              <img id="v8-gis-preview-img" alt="GIS Tactical Battle Map V8 Live Frame" />
+              <div class="v8-gis-loading-badge" id="v8-gis-loading-badge" style="display:none;">Đang kết xuất GIS...</div>
+            </div>
+          </div>
+          <div class="v8-gis-telemetry" id="v8-gis-telemetry"></div>
+        </div>
+      </div>
+
+      <!-- 20 Masterpiece Style Cards Filter & Grid -->
+      <div class="v7-subsection-head" style="margin-top:22px;">
+        <div>
+          <div class="v7-eyebrow">6-LAYER POLYMORPHIC COMPILER · SIGNATURE 2K HUD · PACKAGING VAULT</div>
+          <h3 class="v7-subsection-title">🎬 Ma Trận 10 Phong Cách Short (S01..S10) × 10 Phong Cách Long (L01..L10)</h3>
+          <div class="v7-subsection-sub">Chọn tiêu đề gợi ý từ Packaging Vault rồi bấm 1 chạm để dựng tập phim mới hoặc áp dụng trực tiếp phong cách + LUT + Âm học vào tập đang mở.</div>
+        </div>
+      </div>
+
+      <div class="v7-filter-bar">
+        <div class="v7-pill-group" id="v8-style-filter-pills">
+          <button type="button" class="v7-filter-pill active" data-v8-filter="ALL" onclick="setV8StyleFilter('ALL')">Tất cả 20 phong cách</button>
+          <button type="button" class="v7-filter-pill" data-v8-filter="SHORT" onclick="setV8StyleFilter('SHORT')">📱 10 Short 9:16 (S01..S10)</button>
+          <button type="button" class="v7-filter-pill" data-v8-filter="LONG" onclick="setV8StyleFilter('LONG')">🖥️ 10 Long 16:9 V10 (L01..L10)</button>
+          <button type="button" class="v7-filter-pill" data-v8-filter="GIS" onclick="setV8StyleFilter('GIS')">🗺️ Sa Bàn &amp; Đại Chiến Lược</button>
+          <button type="button" class="v7-filter-pill" data-v8-filter="FORENSIC" onclick="setV8StyleFilter('FORENSIC')">🔍 Pháp Y &amp; Đối Chiếu Sử Liệu</button>
+          <button type="button" class="v7-filter-pill" data-v8-filter="TECH_DUEL" onclick="setV8StyleFilter('TECH_DUEL')">⚔️ Quân Giới, POV &amp; Đấu Trí</button>
+        </div>
+        <input id="v8-style-search" class="v7-input" style="max-width:300px;" placeholder="🔍 Tìm mã S02, L05, LUT Kodak, đối thủ mẫu, tiêu đề..." oninput="renderV8StyleCards()" />
+      </div>
+
+      <div id="v8-styles-cards-grid" class="v8-styles-grid"></div>
+
+      <!-- Global World 10x10 Research Strip -->
+      <div class="v7-subsection-head" style="margin-top:24px;">
+        <div>
+          <div class="v7-eyebrow">WORLD 10×10 MULTILANG BENCHMARK VAULT</div>
+          <h3 class="v7-subsection-title">🌍 Kho Đối Chiếu Kênh Lịch Sử Đỉnh Cao Thế Giới (Short &amp; Long Documentary Titans)</h3>
+        </div>
+      </div>
+      <div id="v8-world-research-grid" class="v8-world-grid"></div>
+    </section>
+
+    <!-- STUDIO V7 MODAL 1: Chỉnh Sửa Hồ Sơ Nhân Vật Drawer/Modal -->
+    <div id="v7-char-modal" class="v5-modal-backdrop" onclick="if(event.target===this) closeV7CharacterDrawer()">
+      <div class="v5-modal-card v7-modal-card" style="width:min(860px,100%);">
+        <div class="v5-modal-head v7-modal-head">
+          <div>
+            <div class="v7-eyebrow">CHARACTER BIBLE DNA &amp; ANTI-ANACHRONISM VAULT</div>
+            <div class="section-title" id="v7-char-modal-title">🎭 Chỉnh Sửa Hồ Sơ Nhân Vật</div>
+          </div>
+          <button type="button" class="v7-btn v7-btn-xs" onclick="closeV7CharacterDrawer()">✕ Đóng</button>
+        </div>
+        <div class="v5-modal-body" id="v7-char-modal-body"></div>
+        <div class="v5-modal-foot v7-modal-foot">
+          <span class="v7-foot-hint">🛡️ Lưu trực tiếp vào <code>sys/channels/su_ke_lai/character_vault.json</code> (Chống lỗi PROMINENT_PEOPLE &amp; lệch triều đại).</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="v7-btn" onclick="closeV7CharacterDrawer()">Hủy</button>
+            <button type="button" class="v7-btn v7-btn-gold" onclick="submitV7CharacterSave()">💾 Lưu Hồ Sơ Nhân Vật</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STUDIO V7 MODAL 2: Tạo Tập V7 Mới Theo Công Thức Đối Thủ -->
+    <div id="v7-scaffold-modal" class="v5-modal-backdrop" onclick="if(event.target===this) closeV7ScaffoldModal()">
+      <div class="v5-modal-card v7-modal-card" style="width:min(820px,100%);">
+        <div class="v5-modal-head v7-modal-head">
+          <div>
+            <div class="v7-eyebrow">V7 MODEL-TWIN EPISODE SCAFFOLDER</div>
+            <div class="section-title">✨ Tạo Tập Phim V7 Mới Theo Công Thức Đối Thủ Triệu Sub</div>
+          </div>
+          <button type="button" class="v7-btn v7-btn-xs" onclick="closeV7ScaffoldModal()">✕ Đóng</button>
+        </div>
+        <div class="v5-modal-body" id="v7-scaffold-modal-body"></div>
+        <div class="v5-modal-foot v7-modal-foot">
+          <span class="v7-foot-hint">Tự động dựng sẵn 20 cảnh V7 + 11 thẻ HUD + khóa giáp trụ nhân vật + kho sự thật sử liệu.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="v7-btn" onclick="closeV7ScaffoldModal()">Hủy</button>
+            <button type="button" class="v7-btn v7-btn-gold" id="btn-v7-scaffold-submit" onclick="submitV7ScaffoldForm()">🚀 Dựng Tập V7 &amp; Mở Bàn Đạo Diễn</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- {{LEGACY_COMPAT_DOM}} -->
+  </main>
+
+  <div id="v5-toast" class="toast-box"></div>
+
+  <!-- {{EMBEDDED_DATA_SCRIPT}} -->
+  <script>
+/* {{INLINE_SCRIPT}} */
+  </script>
+</body>
+</html>

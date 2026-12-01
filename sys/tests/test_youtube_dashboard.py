@@ -1112,3 +1112,57 @@ def test_dashboard_ui_html_v3_elements():
     assert "state.waveFilter" in html
     assert "state.langFilter" in html
     assert "state.styleFilter" in html
+
+
+def test_studio_classify_log_stage_matches_live_flow_and_guard_lines() -> None:
+    from tools.studio_spec_manager import _classify_log_stage
+
+    init = "🚀 Đang khởi động tiến trình sản xuất..."
+    s1 = _classify_log_stage("ProcessGroupManager: Launched GPU-accelerated Chrome on port 9222", init)
+    assert "Bước 1/3" in s1
+    s_guard = _classify_log_stage("[RESOURCE_GUARD] Waiting for active Flow job ep21...", s1)
+    assert "chờ tác vụ Flow" in s_guard
+    s2 = _classify_log_stage("[STUDIO_STAGE 2/3] Flow Stage B Video (vid_workers=2)", s_guard)
+    assert "Bước 2/3" in s2
+    s3 = _classify_log_stage("[STUDIO_STAGE 3/3] Colab T4 Single-Pass Render", s2)
+    assert "Bước 3/3" in s3
+
+
+def test_http_post_free_ram_and_studio_ui_button(dashboard_server) -> None:
+    """Verify POST /api/free-ram, host_memory in /api/system-health, and UI RAM cleaner hooks."""
+    from tools.studio_spec_manager import free_host_and_studio_ram
+
+    with patch("flow_cdp.process_manager.ProcessGroupManager.clean_orphans_from_registry", return_value=2), patch(
+        "flow_cdp.process_manager.clean_stale_chrome_tmp_artifacts", return_value=["/tmp/url_fetcher_test"]
+    ):
+        res = free_host_and_studio_ram()
+    assert res["status"] == "ok"
+    assert res["reaped_chrome_orphans"] == 2
+    assert res["cleaned_tmp_dirs"] == 1
+    assert res["total_ram_mb"] > 0
+
+    req = urllib.request.Request(
+        f"{dashboard_server}/api/free-ram",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with patch("flow_cdp.process_manager.ProcessGroupManager.clean_orphans_from_registry", return_value=0), patch(
+        "flow_cdp.process_manager.clean_stale_chrome_tmp_artifacts", return_value=[]
+    ):
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
+            body = json.loads(resp.read().decode("utf-8"))
+    assert body["status"] == "ok"
+    assert body["studio_rss_mb"] > 0
+
+    with urllib.request.urlopen(f"{dashboard_server}/api/system-health", timeout=5) as resp:
+        health = json.loads(resp.read().decode("utf-8"))
+    assert "host_memory" in health
+    assert health["host_memory"]["total_mb"] > 0
+
+    with urllib.request.urlopen(f"{dashboard_server}/", timeout=5) as resp:
+        html = resp.read().decode("utf-8")
+    assert "freeSystemRam()" in html
+    assert 'id="pulse-ram"' in html
+    assert "document.hidden" in html

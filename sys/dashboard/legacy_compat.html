@@ -1,0 +1,92 @@
+<!-- Legacy compatibility DOM container (kept hidden while preserving every selector & contract) -->
+<div id="legacy-compat-dom" style="display:none !important;">
+  <div id="simple-command-hub" class="card">
+    <div class="section-title">FLEET COMMAND V4 • 38/38 Kênh Active • Hợp Đồng Thực Thi Tự Động (Không Hỏi Lại)</div>
+    <button type="button" id="btn-tab-funnel" class="btn">Phễu & Batch (--fx-mode auto_niche)</button>
+    <button type="button" id="btn-tab-fleet" class="btn">1. Điều Phối & Sản Xuất 38 Kênh</button>
+    <button type="button" id="btn-tab-review" class="btn">2. Duyệt Đăng Video Mới</button>
+    <button type="button" id="btn-tab-catalog" class="btn">3. Kho Video Đã Đăng</button>
+    <button type="button" id="btn-tab-refs" class="btn">4. Hồ Sơ Kênh Mẫu & Tài Khoản</button>
+    <button type="button" id="btn-tab-ops" class="btn">Kênh, Email & CDP</button>
+    <div class="action-buttons-row">
+      <button type="button" onclick="triggerSimpleFleetAction('single')">1️⃣ Chạy Chuyên Sâu 1 Kênh</button>
+      <button type="button" onclick="triggerSimpleFleetAction('wave')">2️⃣ Chạy 1 Ca 3–4 Kênh Song Song</button>
+      <button type="button" onclick="triggerSimpleFleetAction('auto_queue')">3️⃣ Dây Chuyền Cuốn Chiếu 38 Kênh</button>
+    </div>
+    <select id="filter-wave">
+      <option value="all">Tất cả sóng</option>
+      <option value="1">Wave 1 — 8 Kênh Gốc</option>
+      <option value="2">Wave 2 — 8 Kênh Mở Rộng</option>
+      <option value="3">Wave 3 — 4 Kênh Tâm Linh & Minh Triết</option>
+      <option value="4">Wave 4 — 19 Kênh Tiếng Anh Quốc Tế</option>
+    </select>
+    <select id="filter-lang">
+      <option value="all">🌐 Tất cả ngôn ngữ</option>
+      <option value="vi">🇻🇳 Tiếng Việt (VN)</option>
+      <option value="en">🇺🇸 Tiếng Anh Quốc Tế (EN)</option>
+    </select>
+    <select id="filter-style">
+      <option value="all">🎨 Tất cả 10 Hệ Mỹ Thuật</option>
+      <option value="stickman_doodle">1. Indie Doodle Stickman</option>
+      <option value="noir_dossier">2. 2D Noir & Red-String Dossier</option>
+      <option value="kawaii_pop">3. Kawaii Mascots & Sticker-Pop</option>
+      <option value="woodblock_night">10. Woodblock Print & Night Gouache</option>
+    </select>
+    <table id="simple-38-channels-table"><tbody></tbody></table>
+    <div id="simple-action-result-panel"></div>
+  </div>
+  <div id="tab-review-compat" class="card">
+    <div class="section-title">Trạm Duyệt Video & Ghi Chú Sửa Lỗi</div>
+    <span id="counter-total">0</span>
+    <span id="counter-pending">0</span>
+    <span id="counter-approved">0</span>
+    <span id="counter-rejected">0</span>
+    <button type="button" onclick="exportReviewDecisions()">Tải review_decisions.json</button>
+    <button type="button" onclick="copyApplyCommand()">Copy Lệnh Áp Dụng</button>
+    <div class="quick-tags">
+      <button type="button">+ Sửa Hook 3s đầu</button>
+      <button type="button">+ Đổi ảnh Start-End cảnh bị lỗi</button>
+      <button type="button">+ Chỉnh lại giọng đọc/nhịp</button>
+      <button type="button">+ Sửa tiêu đề/Thumbnail</button>
+      <button type="button">+ Sửa nội dung kịch bản</button>
+    </div>
+    <textarea class="review-notes-textarea"></textarea>
+    <div class="vn-channel-review-anchors">
+      <span data-channel-id="ai_binh_dan"></span>
+      <span data-channel-id="co_the_ke"></span>
+      <span data-channel-id="ho_so_ky_la"></span>
+      <span data-channel-id="nao_luoi"></span>
+      <span data-channel-id="su_ke_lai"></span>
+      <span data-channel-id="thuong_cho_kheo"></span>
+      <span data-channel-id="tui_tien"></span>
+      <span data-channel-id="ua_sao_vay"></span>
+      <span data-channel-id="luat_ngam"></span>
+      <span data-channel-id="ban_do_quyen_luc"></span>
+      <span data-channel-id="dia_com"></span>
+      <span data-channel-id="luat_doi_thuong"></span>
+      <span data-channel-id="banh_rang"></span>
+      <span data-channel-id="vu_tru_ti_hon"></span>
+      <span data-channel-id="nghe_song_sot"></span>
+      <span data-channel-id="la_ban_hoc_thuat"></span>
+      <span data-channel-id="chanh_niem_ke"></span>
+      <span data-channel-id="loi_sang_soi"></span>
+      <span data-channel-id="minh_triet_song"></span>
+      <span data-channel-id="tam_tinh_dem"></span>
+    </div>
+  </div>
+  <div id="tab-refs" class="card">
+    <div class="section-title">1. Tổng Quan Hệ Thống Kênh | 5. Kho Kênh Mẫu, Email & Đề Tài Gợi Ý</div>
+    <div>Đề Tài Mới Cập Nhật Liên Tục • Kiểm chứng thay đổi</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Kênh & Đợt (Wave)</th>
+          <th>Tài Khoản Google & CDP</th>
+          <th>Định Vị, Persona & Lời Hứa</th>
+          <th>Kênh Mẫu & Nguồn Tham Khảo</th>
+        </tr>
+      </thead>
+      <tbody id="references-table-body"></tbody>
+    </table>
+  </div>
+</div>
