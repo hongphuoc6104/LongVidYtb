@@ -37,9 +37,11 @@ from voice_prosody import BASELINE_LUFS, DYNAMIC_MICRO_GAIN_DB, resolve_delivery
 
 from short_engine.archetype_packs import default_bgm_plan_for_channel
 from short_engine.neural_soundstage_v5 import (
+    _apply_spectral_sidechain_duck,
     build_v5_cinema_soundstage_mix,
     build_v6_veo_native_soundstage_mix,
     build_v7_model_twin_soundstage_mix,
+    build_v15_flow_cinema_soundstage_mix,
 )
 from short_engine.vn_phrase_grouper import group_words_into_vn_phrases
 
@@ -112,7 +114,10 @@ from scipy.signal import butter, resample_poly, sosfiltfilt
 def clean_tts_text(text: str) -> str:
     t = re.sub(r"\[pause:[^\]]+\]", " ", str(text or "").strip())
     t = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", " ", t)
-    return re.sub(r"\s+", " ", re.sub(r"[\u2014\u2013—–]", " ", re.sub(r"[*_`#~]", "", t))).strip()
+    # Preserve expressive breathing pauses from ellipses and dramatic dashes instead of flattening them
+    t = re.sub(r"(?:\.{3}|…|[\u2014\u2013—–])", ", ", re.sub(r"[*_`#~]", "", t))
+    t = re.sub(r"(?:\s*,\s*){2,}", ", ", t)
+    return re.sub(r"\s+", " ", t).strip(" ,")
 
 
 def _strip_leading_prompt_bleed(w: np.ndarray, sr: int = 48000) -> np.ndarray:
@@ -137,12 +142,13 @@ def _strip_leading_prompt_bleed(w: np.ndarray, sr: int = 48000) -> np.ndarray:
     return w
 
 
-def _trim_silence(w: np.ndarray, sr: int = 48000, threshold: float = 0.008, lead_ms: int = 25, trail_ms: int = 30, fade_ms: int = 8) -> np.ndarray:
+def _trim_silence(w: np.ndarray, sr: int = 48000, threshold: float = 0.0038, lead_ms: int = 25, trail_ms: int = 140, fade_ms: int = 28) -> np.ndarray:
     w = _strip_leading_prompt_bleed(np.asarray(w, dtype=np.float32).reshape(-1), sr=sr)
     idx = np.where(np.abs(w) >= threshold)[0]
     if not idx.size:
         return w
-    soft_coda = np.where(np.abs(w[int(idx[-1]) : min(len(w), int(idx[-1]) + round(0.09 * sr))]) >= min(threshold, 0.006))[0]
+    # Extended +240ms low-threshold coda tail preserves final Vietnamese nasals/stops (-n/-m/-ng/-t/-p/-c)
+    soft_coda = np.where(np.abs(w[int(idx[-1]) : min(len(w), int(idx[-1]) + round(0.24 * sr))]) >= min(threshold, 0.0018))[0]
     last_v = int(idx[-1]) + (int(soft_coda[-1]) if soft_coda.size else 0)
     start, end = max(0, int(idx[0]) - round(lead_ms * sr / 1000)), min(len(w), last_v + 1 + round(trail_ms * sr / 1000))
     trimmed = w[start:end].copy()
@@ -201,17 +207,28 @@ def main() -> None:
     local_model = snapshot_download(str(manifest.get("model_id", "kjanh/KhanhTTS-OmniVoice")), revision=str(manifest.get("model_rev", "20d056b8ea5d8d578b4cbaf1f703012fa3798a84")))
     model = OmniVoice.from_pretrained(local_model, device_map="cuda:0", dtype=torch.float16)
     prompt = model.create_voice_clone_prompt(ref_audio=str(work / manifest["ref_wav_filename"]), ref_text=manifest["reference_text"])
+    mood_prompts = {}
+    for m_key, m_info in (manifest.get("mood_ref_map") or {}).items():
+        m_file = work / str(m_info.get("filename") or "")
+        if m_file.is_file():
+            mood_prompts[str(m_key)] = model.create_voice_clone_prompt(ref_audio=str(m_file), ref_text=str(m_info.get("ref_text") or manifest["reference_text"]))
     out_wavs = work / "out_wavs"
     out_wavs.mkdir(parents=True, exist_ok=True)
     meta = {}
     for idx, item in enumerate(manifest["items"]):
         key, text = item["key"], clean_tts_text(item["tts_text"])
         item_speed, gidx, syl = float(item.get("omni_speed", default_speed)), int(item.get("index", idx)), len(text.split())
+        active_prompt = mood_prompts.get(str(item.get("delivery_mode") or ""), prompt)
+        c_temp = float(item.get("class_temperature", 0.28))
+        g_scale = float(item.get("guidance_scale", 2.4))
         min_ok, max_ok, good, best_fb, best_sc = max(0.45, syl / 7.5), max(4.2, syl / 1.8 + 1.8), None, None, -1e9
         for attempt in range(3):
             torch.manual_seed(307 + gidx * 17 + attempt * 43)
             with torch.inference_mode():
-                wavs = model.generate(text=[text], language=["vi"], voice_clone_prompt=[prompt], speed=[item_speed], num_step=32)
+                try:
+                    wavs = model.generate(text=[text], language=["vi"], voice_clone_prompt=[active_prompt], speed=[item_speed], num_step=32, class_temperature=c_temp, guidance_scale=g_scale)
+                except TypeError:
+                    wavs = model.generate(text=[text], language=["vi"], voice_clone_prompt=[active_prompt], speed=[item_speed], num_step=32)
             arr = postprocess_48k(wavs[0], src_sr=24000)
             dur, rms = len(arr) / 48000.0, (float(np.sqrt(np.mean(arr**2))) if len(arr) else 0.0)
             bounds_ok = len(arr) > 0 and rms >= 0.005 and (min_ok <= dur <= max_ok)
@@ -292,7 +309,7 @@ def polish_lufs_true_peak(wav_path: Path, target_lufs: float = -11.0, max_tp_db:
     return metrics
 
 
-def _run_colab_tts_shards(missing_items: list[dict[str, Any]], *, channel_id: str, ref_wav: Path, ref_text: str, base_speed: float, raw_dir: Path, max_workers: int = 3) -> None:
+def _run_colab_tts_shards(missing_items: list[dict[str, Any]], *, channel_id: str, ref_wav: Path, ref_text: str, base_speed: float, raw_dir: Path, max_workers: int = 3, mood_ref_map: dict[str, dict[str, str]] | None = None) -> None:
     """Dispatch missing speech segments across idle Colab Tesla T4 GPUs via OmniVoice."""
     if not missing_items:
         return
@@ -323,11 +340,32 @@ def _run_colab_tts_shards(missing_items: list[dict[str, Any]], *, channel_id: st
         shard_id, temp_dir, client = task["id"], Path(tempfile.mkdtemp(prefix=f"vp_short_{task['id']}_")), None
         try:
             bundle_zip = temp_dir / "bundle.zip"
-            manifest = {"channel_id": channel_id, "base_omnivoice_speed": base_speed, "ref_wav_filename": "ref_voice.wav", "reference_text": ref_text, "model_id": model_id, "model_rev": model_rev, "items": task["items"]}
+            packed_mood_map: dict[str, dict[str, str]] = {}
+            for m_key, m_val in (mood_ref_map or {}).items():
+                m_path = Path(str(m_val.get("path") or ""))
+                if m_path.is_file():
+                    arc_m = f"mood_ref_{m_key}.wav"
+                    packed_mood_map[str(m_key)] = {
+                        "filename": arc_m,
+                        "ref_text": str(m_val.get("ref_text") or ref_text),
+                        "src_path": str(m_path),
+                    }
+            manifest = {
+                "channel_id": channel_id,
+                "base_omnivoice_speed": base_speed,
+                "ref_wav_filename": "ref_voice.wav",
+                "reference_text": ref_text,
+                "mood_ref_map": {k: {"filename": v["filename"], "ref_text": v["ref_text"]} for k, v in packed_mood_map.items()},
+                "model_id": model_id,
+                "model_rev": model_rev,
+                "items": task["items"],
+            }
             with zipfile.ZipFile(bundle_zip, "w", zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
                 zf.writestr("runner.py", REMOTE_TTS_WORKER_CODE)
                 zf.write(ref_wav, "ref_voice.wav")
+                for m_entry in packed_mood_map.values():
+                    zf.write(m_entry["src_path"], m_entry["filename"])
             cfg = copy.deepcopy(cfg_base)
             cfg.setdefault("colab_tts", {}).update({"account": worker.account_id, "session": worker.session_name, "_session_explicit": True})
             client = Client(SYS_DIR, cfg)
@@ -378,11 +416,49 @@ def _run_colab_tts_shards(missing_items: list[dict[str, Any]], *, channel_id: st
             pm.stop_pool(sorted(started_accounts), unassign_server=True)
 
 
-def _process_speech_segment(raw_wav: Path, post_wav: Path, *, atempo: float, eq_chain: str, micro_gain_db: float) -> dict[str, Any]:
-    """Apply tempo stretch, EQ, `-14 LUFS` baseline calibration, and per-mode micro gain."""
-    shaped_wav = post_wav.with_suffix(".shaped.wav")
+def _build_tempo_and_deess_filter(atempo: float, eq_chain: str = "", *, use_rubberband: bool = True) -> str:
+    """Build formant-preserving rubberband R3 + deesser filter (graceful atempo fallback)."""
     eq_part = f",{eq_chain}" if eq_chain else ""
-    _run_ffmpeg_wav(raw_wav, f"atempo={atempo:.4f}{eq_part},aformat=sample_fmts=s16:channel_layouts=stereo", shaped_wav)
+    if use_rubberband and abs(float(atempo) - 1.0) > 0.005:
+        head = f"rubberband=tempo={atempo:.4f}:transients=crisp:formant=preserved,deesser=i=0.22:m=0.5:f=0.5"
+    elif abs(float(atempo) - 1.0) > 0.005:
+        head = f"atempo={atempo:.4f},deesser=i=0.22:m=0.5:f=0.5"
+    else:
+        head = "deesser=i=0.18:m=0.5:f=0.5"
+    return f"{head}{eq_part},aformat=sample_fmts=s16:channel_layouts=stereo"
+
+
+def extract_flow_native_beat_speech(clip_mp4: Path, out_wav: Path, *, target_sr: int = TARGET_SR) -> dict[str, Any] | None:
+    """Extract and `-14 LUFS` calibrate synchronized in-scene Flow character speech from `clip_XX.mp4`."""
+    if not clip_mp4.is_file():
+        return None
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "json", str(clip_mp4)],
+        capture_output=True, text=True,
+    )
+    if probe.returncode != 0 or '"audio"' not in probe.stdout:
+        return None
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    raw_ext = out_wav.with_suffix(".raw.wav")
+    af = "highpass=f=95,equalizer=f=2200:t=q:w=1.0:g=2.4,lowpass=f=12500,deesser=i=0.20:m=0.5:f=0.5"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-y", "-i", str(clip_mp4), "-vn", "-af", af, "-ar", str(target_sr), "-ac", "2", "-c:a", "pcm_s16le", str(raw_ext)],
+        check=True, capture_output=True,
+    )
+    metrics = polish_lufs_true_peak(raw_ext, target_lufs=BASELINE_LUFS, max_tp_db=-1.6, tp_guard_margin_db=0.15)
+    shutil.move(str(raw_ext), str(out_wav))
+    arr = _read_wav_stereo(out_wav, target_sr=target_sr)
+    return {"waveform": arr, "duration_sec": len(arr) / float(target_sr), "baseline_lufs": metrics["integrated_lufs"]}
+
+
+def _process_speech_segment(raw_wav: Path, post_wav: Path, *, atempo: float, eq_chain: str, micro_gain_db: float) -> dict[str, Any]:
+    """Apply formant-preserving tempo stretch, deesser, EQ, `-14 LUFS` calibration, and micro gain."""
+    shaped_wav = post_wav.with_suffix(".shaped.wav")
+    af_rb = _build_tempo_and_deess_filter(atempo, eq_chain, use_rubberband=True)
+    try:
+        _run_ffmpeg_wav(raw_wav, af_rb, shaped_wav)
+    except subprocess.CalledProcessError:
+        _run_ffmpeg_wav(raw_wav, _build_tempo_and_deess_filter(atempo, eq_chain, use_rubberband=False), shaped_wav)
     base_tp_ceiling = min(-1.6, -1.2 - max(0.0, float(micro_gain_db)))
     base_metrics = polish_lufs_true_peak(shaped_wav, target_lufs=BASELINE_LUFS, max_tp_db=base_tp_ceiling, tp_guard_margin_db=0.15)
     _run_ffmpeg_wav(shaped_wav, f"volume={micro_gain_db:+.2f}dB", post_wav)
@@ -407,15 +483,34 @@ def _beat_voice_params(beat: dict[str, Any]) -> dict[str, Any]:
     return ssot
 
 
-def _assemble_single_beat(beat: dict[str, Any], *, raw_dir: Path, post_dir: Path, atempo_override: float | None = None) -> dict[str, Any]:
-    """Assemble speech segments, explicit pauses, and trailing beat gap into 48kHz stereo."""
+def _assemble_single_beat(
+    beat: dict[str, Any],
+    *,
+    raw_dir: Path,
+    post_dir: Path,
+    atempo_override: float | None = None,
+    max_atempo: float | None = None,
+) -> dict[str, Any]:
+    """Assemble speech segments, optional Flow foreground lead/tail windows, explicit pauses, and trailing beat gap."""
     bid, vp = str(beat["beat_id"]), _beat_voice_params(beat)
-    atempo_val = float(np.clip(float(atempo_override if atempo_override is not None else vp["atempo"]), ATEMPO_MIN, ATEMPO_MAX))
+    mode_key = str(beat.get("delivery_mode") or "").strip().lower()
+    default_min_at = 0.98 if mode_key in ("dramatic_brake", "solemn_oath", "campfire_intrigue") else ATEMPO_MIN
+    atempo_min = float(beat.get("min_atempo", default_min_at))
+    atempo_max = float(max_atempo if max_atempo is not None else ATEMPO_MAX)
+    if atempo_max < atempo_min:
+        atempo_max = atempo_min
+    atempo_val = float(np.clip(float(atempo_override if atempo_override is not None else vp["atempo"]), atempo_min, atempo_max))
     eq_chain, micro_gain_db, gap_after_sec = str(vp.get("eq_chain") or "").strip(), float(vp.get("micro_gain_db", 0.0)), float(vp.get("gap_after_sec", 0.14))
+    pre_lead = max(0.0, float(beat.get("pre_foley_lead_sec") or 0.0))
+    post_tail = max(0.0, float(beat.get("post_foley_tail_sec") or 0.0))
     parts_meta: list[dict[str, Any]] = []
     chunks: list[np.ndarray] = []
     cur_samples = seg_idx = 0
     speech_dur = pause_dur = 0.0
+    n_pre = max(0, int(round(pre_lead * TARGET_SR)))
+    if n_pre > 0:
+        chunks.append(np.zeros((n_pre, 2), dtype=np.float32))
+        cur_samples += n_pre
     for item in split_text_with_pauses(beat["tts_text"]):
         if item["type"] == "speech":
             seg_key = f"{bid}_seg{seg_idx:02d}"
@@ -435,12 +530,17 @@ def _assemble_single_beat(beat: dict[str, Any], *, raw_dir: Path, post_dir: Path
                 pause_dur += dur
                 chunks.append(np.zeros((n_p, 2), dtype=np.float32))
                 parts_meta.append({"type": "pause", "local_start_sec": p0, "local_end_sec": cur_samples / float(TARGET_SR), "duration_sec": dur})
+    n_post = max(0, int(round(post_tail * TARGET_SR)))
+    if n_post > 0:
+        chunks.append(np.zeros((n_post, 2), dtype=np.float32))
+        cur_samples += n_post
     n_gap = max(0, int(round(gap_after_sec * TARGET_SR)))
     if n_gap > 0:
         chunks.append(np.zeros((n_gap, 2), dtype=np.float32))
         cur_samples += n_gap
     return {
         "beat_id": bid, "atempo_used": round(atempo_val, 4), "micro_gain_db": micro_gain_db, "gap_after_sec": round(n_gap / float(TARGET_SR), 6),
+        "pre_foley_lead_sec": round(n_pre / float(TARGET_SR), 6), "post_foley_tail_sec": round(n_post / float(TARGET_SR), 6),
         "pause_sec": round(pause_dur, 6), "speech_duration_sec": round(speech_dur, 6), "duration_sec": cur_samples / float(TARGET_SR),
         "n_samples": cur_samples, "waveform": np.vstack(chunks) if chunks else np.zeros((0, 2), dtype=np.float32), "parts": parts_meta,
     }
@@ -751,7 +851,13 @@ def _build_bgm_and_sfx_bed(voice_buf: np.ndarray, measured_beats: list[dict[str,
         vac_env[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
     if fo > 1:
         vac_env[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
-    bgm_final = bgm_ducked * vac_env[:, None]
+    bgm_final = _apply_spectral_sidechain_duck(
+        bgm_ducked * vac_env[:, None],
+        voice_buf,
+        speech_mid_duck_db=-5.8,
+        sub_duck_db=-1.2,
+        sr=TARGET_SR,
+    )
 
     sfx_buf, est_by_id, placed_events, bespoke_cache = np.zeros((n_samples, 2), dtype=np.float32), {str(b["beat_id"]): b for b in short_spec["beats"]}, [], {}
     for cue in short_spec.get("sfx_cues") or []:
@@ -995,6 +1101,7 @@ def write_short_v7_kinetic_cinema_ass_2k(
     font_size: int = 118,
     font_name: str = "Be Vietnam Pro ExtraBold",
     min_phrase_dur: float = 0.40,
+    beats_meta: list[dict[str, Any]] | None = None,
 ) -> Path:
     """Write 2K V7 Model-Twin kinetic cinema ASS subtitles with >=0.40s floor and power-word contrast."""
     ass_lines = [
@@ -1081,6 +1188,18 @@ def write_short_v7_kinetic_cinema_ass_2k(
         if rendered_text:
             ass_lines.append(f"Dialogue: 0,{_fmt_ass_ts(ws)},{_fmt_ass_ts(we)},V7Cinema,,0,0,0,,{rendered_text}")
 
+    for bm in beats_meta or []:
+        in_sub = str(bm.get("in_scene_subtitle") or "").strip()
+        lead_sec = float(bm.get("pre_foley_lead_sec") or 0.0)
+        if not in_sub or lead_sec < 0.60:
+            continue
+        bs = max(0.0, float(bm.get("start_sec") or 0.0) + 0.06)
+        be = min(total_duration, float(bm.get("start_sec") or 0.0) + max(0.50, lead_sec - 0.06))
+        if be - bs >= min_phrase_dur:
+            tag_color = V7_AMBER_TAG if str(bm.get("flow_audio_mode") or "").lower() == "flow_battle_cry" else V7_GOLD_TAG
+            styled = f"{{\\fscx112\\fscy112\\t(0,80,\\fscx100\\fscy100)\\c{tag_color}}}{in_sub}"
+            ass_lines.append(f"Dialogue: 0,{_fmt_ass_ts(bs)},{_fmt_ass_ts(be)},V7Cinema,,0,0,0,,{styled}")
+
     out_ass.parent.mkdir(parents=True, exist_ok=True)
     out_ass.write_text("\n".join(ass_lines) + "\n", encoding="utf-8")
     return out_ass
@@ -1147,9 +1266,9 @@ def remix_v5_soundstage_with_veo_ambience(
     spec_dir: Path,
     work_root: Path,
 ) -> dict[str, Any] | None:
-    """Re-mix V5/V6/V7 neural soundstage once Stage B Veo clips exist on disk."""
+    """Re-mix V5/V6/V7/V15 neural soundstage once Stage B Flow clips exist on disk."""
     bgm_mode = _resolve_v7_soundstage_mode(short_spec)
-    if bgm_mode not in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage"):
+    if bgm_mode not in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage", "v15_flow_cinema_soundstage"):
         return None
     voice_only_wav = work_root / "narration_voice_only.wav"
     timings_path = spec_dir / "audio_timings.json"
@@ -1163,7 +1282,9 @@ def remix_v5_soundstage_with_veo_ambience(
     voice_buf = _read_wav_stereo(voice_only_wav, target_sr=TARGET_SR)
     measured_beats = list(timings.get("beats") or [])
     words = list(timings.get("words") or [])
-    if bgm_mode == "v7_model_twin_soundstage":
+    if bgm_mode == "v15_flow_cinema_soundstage":
+        mix_fn = build_v15_flow_cinema_soundstage_mix
+    elif bgm_mode == "v7_model_twin_soundstage":
         mix_fn = build_v7_model_twin_soundstage_mix
     elif bgm_mode == "v6_veo_native_soundstage":
         mix_fn = build_v6_veo_native_soundstage_mix
@@ -1244,6 +1365,15 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
     raw_dir.mkdir(parents=True, exist_ok=True)
     post_dir.mkdir(parents=True, exist_ok=True)
 
+    mood_ref_map: dict[str, dict[str, str]] = {}
+    raw_moods = profile.get("mood_references") if isinstance(profile.get("mood_references"), dict) else {}
+    voice_dir = SYS_DIR / "assets/voices" / f"ch_{channel_id}"
+    for m_key, m_spec in raw_moods.items():
+        if isinstance(m_spec, dict) and m_spec.get("wav"):
+            cand_w = voice_dir / str(m_spec["wav"])
+            if cand_w.is_file():
+                mood_ref_map[str(m_key)] = {"path": str(cand_w), "ref_text": str(m_spec.get("reference_text") or profile["reference_text"])}
+
     all_items: list[dict[str, Any]] = []
     is_english = str(short_spec.get("language") or "").strip().lower() == "en" or channel_id.startswith("en_")
     g_idx = 0
@@ -1257,27 +1387,71 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
             has_invalid_vn = False if is_english else bool(detect_unnormalized_tokens(stxt))
             if "[pause:" in stxt.lower() or re.search(r"\d", stxt) or has_invalid_vn:
                 raise ValueError(f"Invalid TTS text on {bid}_seg{seg_idx:02d}: {stxt}")
-            all_items.append({"index": g_idx, "key": f"{bid}_seg{seg_idx:02d}", "beat_id": bid, "seg_idx": seg_idx, "tts_text": stxt, "omni_speed": round(omni_speed / source_speed, 4), "syllables": len(stxt.split())})
+            all_items.append({
+                "index": g_idx,
+                "key": f"{bid}_seg{seg_idx:02d}",
+                "beat_id": bid,
+                "seg_idx": seg_idx,
+                "tts_text": stxt,
+                "delivery_mode": str(b.get("delivery_mode") or "narrative_cinema"),
+                "class_temperature": float(b.get("class_temperature", 0.28)),
+                "guidance_scale": float(b.get("guidance_scale", 2.4)),
+                "omni_speed": round(omni_speed / source_speed, 4),
+                "syllables": len(stxt.split()),
+            })
             g_idx += 1
 
     missing = [it for it in all_items if not _utterance_ok(raw_dir / f"{it['key']}.wav", it["syllables"])]
     if missing:
-        _run_colab_tts_shards(missing, channel_id=channel_id, ref_wav=ref_wav, ref_text=profile["reference_text"], base_speed=float(short_spec.get("base_omnivoice_speed", 1.06)), raw_dir=raw_dir, max_workers=colab_tts_workers)
+        try:
+            _run_colab_tts_shards(
+                missing,
+                channel_id=channel_id,
+                ref_wav=ref_wav,
+                ref_text=profile["reference_text"],
+                base_speed=float(short_spec.get("base_omnivoice_speed", 1.06)),
+                raw_dir=raw_dir,
+                max_workers=colab_tts_workers,
+                mood_ref_map=mood_ref_map or None,
+            )
+        except TypeError:
+            _run_colab_tts_shards(
+                missing,
+                channel_id=channel_id,
+                ref_wav=ref_wav,
+                ref_text=profile["reference_text"],
+                base_speed=float(short_spec.get("base_omnivoice_speed", 1.06)),
+                raw_dir=raw_dir,
+                max_workers=colab_tts_workers,
+            )
     still_bad = [it["key"] for it in all_items if not _utterance_ok(raw_dir / f"{it['key']}.wav", it["syllables"])]
     if still_bad:
         raise RuntimeError(f"Invalid/missing synthesized WAVs: {still_bad}")
 
+    bgm_mode = _resolve_v7_soundstage_mode(short_spec)
+    base_beat_cap = float(
+        short_spec.get("max_beat_duration_sec")
+        or (8.20 if short_spec.get("v12_omni12_gearbox") else MAX_BEAT_DURATION_SEC)
+    )
+    spec_atempo_max = float(
+        short_spec.get("max_atempo_cap")
+        or (1.18 if bgm_mode == "v15_flow_cinema_soundstage" else ATEMPO_MAX)
+    )
     assembled: list[dict[str, Any]] = []
     for b in short_spec["beats"]:
-        res = _assemble_single_beat(b, raw_dir=raw_dir, post_dir=post_dir)
+        res = _assemble_single_beat(b, raw_dir=raw_dir, post_dir=post_dir, max_atempo=spec_atempo_max)
+        lead_tail = float(res.get("pre_foley_lead_sec") or 0.0) + float(res.get("post_foley_tail_sec") or 0.0)
+        beat_cap = float(b.get("max_beat_duration_sec") or base_beat_cap) + lead_tail
+        mode_key = str(b.get("delivery_mode") or "").strip().lower()
+        b_atempo_min = float(b.get("min_atempo", 0.98 if mode_key in ("dramatic_brake", "solemn_oath", "campfire_intrigue") else ATEMPO_MIN))
         for _ in range(3):
-            if res["duration_sec"] <= MAX_BEAT_DURATION_SEC:
+            if res["duration_sec"] <= beat_cap:
                 break
-            speech_target = max(0.30, 5.56 - (res["pause_sec"] + res["gap_after_sec"]))
-            new_at = min(ATEMPO_MAX, max(ATEMPO_MIN, round(res["atempo_used"] * (max(0.30, res["speech_duration_sec"]) / speech_target), 4)))
+            speech_target = max(0.30, (beat_cap - 0.09) - (lead_tail + res["pause_sec"] + res["gap_after_sec"]))
+            new_at = min(spec_atempo_max, max(b_atempo_min, round(res["atempo_used"] * (max(0.30, res["speech_duration_sec"]) / speech_target), 4)))
             if abs(new_at - res["atempo_used"]) < 1e-4:
                 break
-            res = _assemble_single_beat(b, raw_dir=raw_dir, post_dir=post_dir, atempo_override=new_at)
+            res = _assemble_single_beat(b, raw_dir=raw_dir, post_dir=post_dir, atempo_override=new_at, max_atempo=spec_atempo_max)
         assembled.append(res)
 
     voice_buf = np.vstack([r["waveform"] for r in assembled])
@@ -1296,16 +1470,20 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
         vp = _beat_voice_params(b)
         measured_beats.append({
             "index": idx_b, "beat_id": str(b["beat_id"]), "act": b.get("act"), "role": b.get("role") or b.get("beat_role"),
-            "delivery_mode": b.get("delivery_mode"), "omni_speed": float(vp["omni_speed"]), "atempo_spec": float(vp["atempo"]),
+            "delivery_mode": b.get("delivery_mode"), "flow_audio_mode": b.get("flow_audio_mode"),
+            "in_scene_subtitle": b.get("in_scene_subtitle"),
+            "omni_speed": float(vp["omni_speed"]), "atempo_spec": float(vp["atempo"]),
             "atempo_used": r["atempo_used"], "micro_gain_db": r["micro_gain_db"], "gap_after_sec": r["gap_after_sec"],
+            "pre_foley_lead_sec": r.get("pre_foley_lead_sec", 0.0), "post_foley_tail_sec": r.get("post_foley_tail_sec", 0.0),
             "pause_sec": r["pause_sec"], "display_text": b["display_text"], "tts_text": b["tts_text"],
             "speech_duration_sec": r["speech_duration_sec"], "duration_sec": round(b_end - b_start, 6),
             "start_sec": b_start, "end_sec": b_end, "parts": r["parts"], "segments": [{k: v for k, v in p.items() if k != "waveform"} for p in r["parts"]],
         })
 
-    bgm_mode = _resolve_v7_soundstage_mode(short_spec)
-    if bgm_mode in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage"):
-        if bgm_mode == "v7_model_twin_soundstage":
+    if bgm_mode in ("v5_neural_cinema", "v6_veo_native_soundstage", "v7_model_twin_soundstage", "v15_flow_cinema_soundstage"):
+        if bgm_mode == "v15_flow_cinema_soundstage":
+            mix_fn = build_v15_flow_cinema_soundstage_mix
+        elif bgm_mode == "v7_model_twin_soundstage":
             mix_fn = build_v7_model_twin_soundstage_mix
         elif bgm_mode == "v6_veo_native_soundstage":
             mix_fn = build_v6_veo_native_soundstage_mix
@@ -1352,6 +1530,7 @@ def run_audio_stage(short_spec: dict[str, Any], spec_dir: Path, work_root: Path,
             work_root / "subtitles_kinetic_2k.ass",
             margin_v=int(short_spec.get("subtitle_margin_v") or 660),
             font_size=int(short_spec.get("subtitle_font_size") or 118),
+            beats_meta=clean_beats,
         )
     elif sub_style == "v5_karaoke_pop":
         ass_path = write_short_v5_karaoke_ass_2k(

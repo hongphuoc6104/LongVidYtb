@@ -28,6 +28,8 @@ logger = logging.getLogger("produce_serialized_short.neural_soundstage_v5")
 
 BGM_V5_DIR = SYS_DIR / "assets" / "audio" / "bgm_v5_cinema"
 SFX_V5_DIR = SYS_DIR / "assets" / "sfx_v5_cinema"
+CC0_SFX_DIR = SYS_DIR.parent / "heavy_local" / "audio" / "cc0_epic_war" / "sfx"
+ORIGINAL_ROYALTY_FREE_SOURCE = "v5_original_royalty_free"
 MANIFEST_V5_PATH = BGM_V5_DIR / "v5_audio_manifest.json"
 
 V5_BGM_SPECS: dict[str, dict[str, Any]] = {
@@ -77,7 +79,7 @@ V5_SFX_SPECS: dict[str, dict[str, Any]] = {
     },
     "v5_bronze_temple_gong.wav": {
         "duration_sec": 2.8,
-        "prompt": "authentic antique Vietnamese bronze temple gong strike with warm deep shimmering harmonic sustain",
+        "prompt": "deep warm antique low bronze war drum and muted temple resonance, soft low-mid sustain, zero harsh high-frequency ringing",
     },
     "v5_fire_siege_roar.wav": {
         "duration_sec": 2.6,
@@ -566,6 +568,94 @@ def _apply_spectral_sidechain_duck(
     return (low * gain_sub + mid * gain_mid + hi * gain_hi).astype(np.float32)
 
 
+def _band_crest_stats(spec_mono: np.ndarray, mask: np.ndarray) -> tuple[float, float]:
+    band_mag = np.abs(spec_mono[mask])
+    if not band_mag.size:
+        return 0.0, 0.0
+    mean_v = max(1e-9, float(np.mean(band_mag)))
+    return float(np.max(band_mag)), float(np.max(band_mag) / mean_v)
+
+
+def apply_anti_gong_spectral_guard(
+    sfx_buf: np.ndarray,
+    *,
+    sr: int = TARGET_SR,
+    max_crest: float = 78.0,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Detect and notch harsh metallic gong/ringing spikes across 520Hz-8kHz without dulling clean transients."""
+    arr = np.asarray(sfx_buf, dtype=np.float32)
+    n = len(arr)
+    if n < 256:
+        return arr, {"guarded": False, "crest_before": 0.0, "crest_after": 0.0, "band_rms_db_delta": 0.0}
+    mono = 0.5 * (arr[:, 0] + arr[:, 1]) if arr.ndim == 2 else arr
+    freqs = np.fft.rfftfreq(n, d=1.0 / float(sr))
+    mid_mask = (freqs >= 520.0) & (freqs < 2200.0)
+    hi_mask = (freqs >= 2200.0) & (freqs <= 8000.0)
+    if not np.any(mid_mask) and not np.any(hi_mask):
+        return arr, {"guarded": False, "crest_before": 0.0, "crest_after": 0.0, "band_rms_db_delta": 0.0}
+
+    spec_mono = np.fft.rfft(mono)
+    pk_mid, crest_mid_b = _band_crest_stats(spec_mono, mid_mask)
+    pk_hi, crest_hi_b = _band_crest_stats(spec_mono, hi_mask)
+    max_mid_crest = max(22.0, 0.68 * float(max_crest))
+    max_hi_crest = float(max_crest)
+    guard_mid = pk_mid >= 1e-6 and crest_mid_b > max_mid_crest
+    guard_hi = pk_hi >= 1e-6 and crest_hi_b > max_hi_crest
+
+    if not guard_mid and not guard_hi:
+        rep_crest = round(max(crest_mid_b, crest_hi_b), 2)
+        return arr, {
+            "guarded": False,
+            "crest_before": rep_crest,
+            "crest_after": rep_crest,
+            "band_rms_db_delta": 0.0,
+        }
+
+    # Narrowly clamp resonant ringing spikes in each offending band while leaving clean drum lows & broadband tails intact
+    gain = np.ones(spec_mono.shape[0], dtype=np.float32)
+    active_mask = np.zeros(spec_mono.shape[0], dtype=bool)
+    if guard_mid:
+        mag_m = np.abs(spec_mono[mid_mask])
+        cap_m = max(1e-9, float(np.mean(mag_m))) * min(18.0, 0.45 * max_mid_crest)
+        gain[mid_mask] = np.maximum(0.06, np.minimum(1.0, cap_m / np.maximum(1e-12, mag_m)).astype(np.float32))
+        active_mask |= mid_mask
+    if guard_hi:
+        mag_h = np.abs(spec_mono[hi_mask])
+        cap_h = max(1e-9, float(np.mean(mag_h))) * min(24.0, 0.50 * max_hi_crest)
+        gain[hi_mask] = np.maximum(0.08, np.minimum(1.0, cap_h / np.maximum(1e-12, mag_h)).astype(np.float32))
+        active_mask |= hi_mask
+
+    if arr.ndim == 2:
+        attenuated = np.column_stack(
+            [np.fft.irfft(np.fft.rfft(arr[:, ch]) * gain, n=n).astype(np.float32) for ch in range(arr.shape[1])]
+        ).astype(np.float32)
+        mono_after = 0.5 * (attenuated[:, 0] + attenuated[:, 1])
+    else:
+        attenuated = np.fft.irfft(np.fft.rfft(arr) * gain, n=n).astype(np.float32)
+        mono_after = attenuated
+
+    spec_after = np.fft.rfft(mono_after)
+    _, crest_mid_a = _band_crest_stats(spec_after, mid_mask)
+    _, crest_hi_a = _band_crest_stats(spec_after, hi_mask)
+    band_before = np.abs(spec_mono[active_mask])
+    band_after = np.abs(spec_after[active_mask])
+    rms_b = max(1e-9, float(np.sqrt(np.mean(band_before**2))))
+    rms_a = max(1e-9, float(np.sqrt(np.mean(band_after**2))))
+    db_delta = 20.0 * math.log10(rms_a / rms_b)
+    crest_b_rep = crest_hi_b if (guard_hi and not guard_mid) else max(crest_mid_b, crest_hi_b)
+    crest_a_rep = crest_hi_a if (guard_hi and not guard_mid) else max(crest_mid_a, crest_hi_a)
+    return attenuated, {
+        "guarded": True,
+        "crest_before": round(crest_b_rep, 2),
+        "crest_after": round(crest_a_rep, 2),
+        "mid_crest_before": round(crest_mid_b, 2),
+        "mid_crest_after": round(crest_mid_a, 2),
+        "hi_crest_before": round(crest_hi_b, 2),
+        "hi_crest_after": round(crest_hi_a, 2),
+        "band_rms_db_delta": round(db_delta, 2),
+    }
+
+
 def build_v5_cinema_soundstage_mix(
     voice_buf: np.ndarray,
     measured_beats: list[dict[str, Any]],
@@ -703,6 +793,7 @@ def build_v5_cinema_soundstage_mix(
                 raise FileNotFoundError(f"Missing V5 SFX stem: {stem_name}")
 
         stem = _ensure_stereo(_read_wav_stereo(stem_path, target_sr=TARGET_SR))
+        stem, _ = apply_anti_gong_spectral_guard(stem, sr=TARGET_SR)
         est_dur = max(0.1, float(eb.get("duration_sec") or eb.get("duration") or mb.get("duration_sec") or 4.0))
 
         placed_at = None
@@ -745,10 +836,90 @@ def build_v5_cinema_soundstage_mix(
 
 
 V6_FOLEY_PEAK_DB_BY_LEVEL: dict[str, float] = {
+    "hero_foreground": -2.2,
+    "battle_roar": -2.8,
     "high": -9.5,
     "medium": -14.5,
     "low": -20.0,
 }
+
+
+def _apply_crowd_chorus_doubler(sig: np.ndarray, *, sr: int = TARGET_SR) -> np.ndarray:
+    """Widen and thicken solo battle cries into a roaring historical army chorus via Haas stereo delays."""
+    arr = _ensure_stereo(sig)
+    n = len(arr)
+    if n < int(0.05 * sr):
+        return arr
+    d1 = max(1, int(round(0.014 * sr)))
+    d2 = max(1, int(round(0.023 * sr)))
+    nyq = 0.5 * sr
+    sos = butter(3, [140.0 / nyq, min(0.95, 4800.0 / nyq)], btype="bandpass", output="sos")
+    body_l = sosfilt(sos, arr[:, 0]).astype(np.float32)
+    body_r = sosfilt(sos, arr[:, 1]).astype(np.float32)
+    wet_l = np.roll(body_r, d1) * 0.44 + np.roll(body_l, d2) * 0.28
+    wet_r = np.roll(body_l, d1 + 96) * 0.44 + np.roll(body_r, d2 + 128) * 0.28
+    wet_l[:d2] = 0.0
+    wet_r[: d2 + 128] = 0.0
+    out = np.column_stack([arr[:, 0] + wet_l, arr[:, 1] + wet_r]).astype(np.float32)
+    pk = float(np.max(np.abs(out))) if len(out) else 0.0
+    if pk > 0.92:
+        out *= 0.92 / pk
+    return out
+
+
+def _load_4act_bgm_stems(
+    n_samples: int,
+    *,
+    bgm_plan: dict[str, Any],
+    is_v15_mode: bool,
+    measured_beats: list[dict[str, Any]] | None = None,
+    short_spec: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
+    """Build 100% original royalty-free 4-act BGM stems (MusicGen V5 + procedural war-drum/brass score).
+
+    Zero third-party FreePD/CC0 copyrighted tracks (retires Rafael Krux Content ID stems permanently).
+    """
+    src_pref = str(bgm_plan.get("orchestra_source") or ("v5_original_royalty_free" if is_v15_mode else "v5_synth")).strip().lower()
+    if src_pref in ("cc0_epic_war", "freepd", ""):
+        src_pref = "v5_original_royalty_free"
+
+    b1_base = _loop_bgm_v5(BGM_V5_DIR / "v5_act1_dark_cello_tension.wav", n_samples)
+    b2_base = _loop_bgm_v5(BGM_V5_DIR / "v5_act23_tactical_war_percussion.wav", n_samples)
+    b3_base = _loop_bgm_v5(BGM_V5_DIR / "v5_act45_heroic_brass_taiko_climax.wav", n_samples)
+
+    if src_pref == "v5_original_royalty_free" or is_v15_mode:
+        from short_engine.audio_epic import synthesize_heroic_epic_score
+
+        proc_score = np.zeros((n_samples, 2), dtype=np.float32)
+        if measured_beats and short_spec is not None:
+            proc_score = synthesize_heroic_epic_score(measured_beats, short_spec, n_samples, sr=TARGET_SR)
+            proc_rms = float(np.sqrt(np.mean(proc_score**2))) + 1e-8
+            proc_score = (proc_score / proc_rms).astype(np.float32)
+
+        def _norm(arr: np.ndarray) -> np.ndarray:
+            r = float(np.sqrt(np.mean(arr**2))) + 1e-8
+            return (arr / r).astype(np.float32)
+
+        n1, n2, n3 = _norm(b1_base), _norm(b2_base), _norm(b3_base)
+        has_proc = float(np.max(np.abs(proc_score))) > 1e-5
+        if has_proc:
+            # Blend in-house MusicGen V5 neural stems with beat-locked procedural war drums/low brass
+            s1 = 0.72 * n1 + 0.30 * proc_score
+            s2 = 0.68 * n2 + 0.36 * proc_score
+            s3 = 0.64 * n3 + 0.42 * proc_score
+            s4_lp = _lp_warm_stereo(0.70 * n3 + 0.32 * proc_score, sr=TARGET_SR, cutoff_hz=6800.0)
+            s4 = s4_lp
+        else:
+            s1, s2, s3 = n1, n2, n3
+            s4 = _lp_warm_stereo(0.85 * n3 + 0.25 * n1, sr=TARGET_SR, cutoff_hz=6800.0)
+
+        out1, _ = apply_anti_gong_spectral_guard(s1.astype(np.float32), sr=TARGET_SR, max_crest=38.0)
+        out2, _ = apply_anti_gong_spectral_guard(s2.astype(np.float32), sr=TARGET_SR, max_crest=38.0)
+        out3, _ = apply_anti_gong_spectral_guard(s3.astype(np.float32), sr=TARGET_SR, max_crest=38.0)
+        out4, _ = apply_anti_gong_spectral_guard(s4.astype(np.float32), sr=TARGET_SR, max_crest=38.0)
+        return out1, out2, out3, out4, "v5_original_royalty_free"
+
+    return b1_base, b2_base, b3_base, b3_base.copy(), "v5_synth"
 
 
 def _chain_atempo_filter(ratio: float) -> str:
@@ -797,6 +968,10 @@ def extract_v6_frame_locked_veo_foley(
         base_list.append(bf)
     base_list[-1] += (total_frames - poster_frames) - sum(base_list)
 
+    is_v15_foley = (
+        str((short_spec.get("bgm_plan") or {}).get("mode") or "").strip().lower() == "v15_flow_cinema_soundstage"
+        or bool(short_spec.get("anti_gong_guard"))
+    )
     spec_by_id = {str(b.get("beat_id")): b for b in short_spec.get("beats") or []}
     extracted_beats: list[dict[str, Any]] = []
     cur_start_frames = 0
@@ -836,8 +1011,26 @@ def extract_v6_frame_locked_veo_foley(
         usable_raw_dur = max(0.25, usable_raw_dur)
         ratio = usable_raw_dur / vis_dur
         atempo_expr = _chain_atempo_filter(ratio)
+        f_audio_mode = str(sb.get("flow_audio_mode") or "").strip().lower()
+        if f_audio_mode in ("flow_dialogue", "flow_conversation"):
+            eq_filter = "highpass=f=85,equalizer=f=2200:t=q:w=1.0:g=2.6,acompressor=threshold=-18dB:ratio=2.5:attack=6:release=110,lowpass=f=13500"
+            default_f_level = "hero_foreground"
+            max_foley_gain = 4.5
+        elif f_audio_mode == "flow_battle_cry":
+            eq_filter = "highpass=f=65,equalizer=f=180:t=q:w=1.0:g=2.4,equalizer=f=2100:t=q:w=1.1:g=2.2,lowpass=f=12000"
+            default_f_level = "battle_roar"
+            max_foley_gain = 4.2
+        elif is_v15_foley:
+            eq_filter = "highpass=f=70,equalizer=f=3600:t=q:w=1.1:g=-4.5,lowpass=f=7800"
+            default_f_level = "medium"
+            max_foley_gain = 1.65
+        else:
+            eq_filter = "highpass=f=55,lowpass=f=13500"
+            default_f_level = "medium"
+            max_foley_gain = 1.8
+
         out_wav = tmp_dir / f"foley_{idx_b:02d}.wav"
-        af = f"atrim=0:{usable_raw_dur:.6f},asetpts=PTS-STARTPTS,{atempo_expr},highpass=f=55,lowpass=f=13500"
+        af = f"atrim=0:{usable_raw_dur:.6f},asetpts=PTS-STARTPTS,{atempo_expr},{eq_filter}"
         res = subprocess.run(
             ["ffmpeg", "-hide_banner", "-y", "-i", str(clip_p), "-vn", "-af", af, "-ar", str(sr), "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)],
             capture_output=True, text=True,
@@ -848,6 +1041,11 @@ def extract_v6_frame_locked_veo_foley(
         arr = _read_wav_stereo(out_wav, target_sr=sr)
         target_n = max(1, int(round(vis_dur * sr)))
         arr = _ensure_stereo(arr, target_n)
+        if f_audio_mode == "flow_battle_cry":
+            arr = _apply_crowd_chorus_doubler(arr, sr=sr)
+        elif is_v15_foley and f_audio_mode not in ("flow_dialogue", "flow_conversation"):
+            # Automatically tame any hallucinated metallic gong/chime resonance inside background Flow clips
+            arr, _ = apply_anti_gong_spectral_guard(arr, sr=sr, max_crest=38.0)
 
         # Smooth downward noise gate below -47 dBFS (0.0045) without boosting quiet ambient hiss.
         mono = 0.5 * (arr[:, 0] + arr[:, 1])
@@ -863,10 +1061,10 @@ def extract_v6_frame_locked_veo_foley(
         p98 = float(np.percentile(np.abs(arr), 98.0)) if len(arr) else 0.0
         if p98 < 5e-4:
             continue
-        f_level = str(sb.get("foley_level") or "medium").strip().lower()
+        f_level = str(sb.get("foley_level") or default_f_level).strip().lower()
         target_db = V6_FOLEY_PEAK_DB_BY_LEVEL.get(f_level, V6_FOLEY_PEAK_DB_BY_LEVEL["medium"])
         target_peak = voice_active_rms * (10.0 ** (target_db / 20.0))
-        gain = min(1.8, target_peak / p98)
+        gain = min(max_foley_gain, target_peak / p98)
         scaled = (arr * gain).astype(np.float32)
 
         fn = min(len(scaled) // 6, int(round(max(0.005, float(edge_fade_sec)) * sr)))
@@ -956,31 +1154,45 @@ def _build_v6_bgm_and_foley(
     )
     amb_buf = _apply_foley_speech_formant_bloom(foley_raw, voice_buf, formant_duck_db=-5.5, sr=TARGET_SR)
 
-    bgm1 = _loop_bgm_v5(BGM_V5_DIR / "v5_act1_dark_cello_tension.wav", n_samples)
-    bgm2 = _loop_bgm_v5(BGM_V5_DIR / "v5_act23_tactical_war_percussion.wav", n_samples)
-    bgm3 = _loop_bgm_v5(BGM_V5_DIR / "v5_act45_heroic_brass_taiko_climax.wav", n_samples)
-    for arr in (bgm1, bgm2, bgm3):
-        cur_r = float(np.sqrt(np.mean(arr**2))) + 1e-8
-        arr *= voice_active_rms / cur_r
-
-    w1 = np.zeros(n_samples, dtype=np.float32)
-    w2 = np.zeros(n_samples, dtype=np.float32)
-    w3 = np.zeros(n_samples, dtype=np.float32)
-    vac_env = np.ones(n_samples, dtype=np.float32)
-
     bgm_plan = dict(short_spec.get("bgm_plan") or {})
+    bgm_mode_name = str(bgm_plan.get("mode") or "").strip().lower()
+    is_v15_mode = bgm_mode_name == "v15_flow_cinema_soundstage"
     vac_spec = bgm_plan.get("silence_vacuum") or {}
     vac_bid = str(vac_spec.get("beat_id") or "")
     climax_ids = {str(x) for x in (bgm_plan.get("climax_beats") or [])}
     proud_ids = {str(x) for x in (bgm_plan.get("proud_beats") or [])}
     spec_by_id = {str(b.get("beat_id")): b for b in short_spec.get("beats") or []}
 
+    bgm1, bgm2, bgm3, bgm4, orch_src = _load_4act_bgm_stems(
+        n_samples,
+        bgm_plan=bgm_plan,
+        is_v15_mode=is_v15_mode,
+        measured_beats=measured_beats,
+        short_spec=short_spec,
+    )
+    for arr in (bgm1, bgm2, bgm3, bgm4):
+        cur_r = float(np.sqrt(np.mean(arr**2))) + 1e-8
+        arr *= voice_active_rms / cur_r
+
+    w1 = np.zeros(n_samples, dtype=np.float32)
+    w2 = np.zeros(n_samples, dtype=np.float32)
+    w3 = np.zeros(n_samples, dtype=np.float32)
+    w4 = np.zeros(n_samples, dtype=np.float32)
+    dyn_env = np.ones(n_samples, dtype=np.float32)
+    vac_env = np.ones(n_samples, dtype=np.float32)
+    fg_speech_env = np.zeros(n_samples, dtype=np.float32)
+    climax_boost_db = float(bgm_plan.get("climax_boost_db", 4.2 if is_v15_mode else 0.0))
+
     for mb in measured_beats:
         bid = str(mb["beat_id"])
         act = int(mb.get("act") or 1)
         s0 = max(0, int(round(float(mb["start_sec"]) * TARGET_SR)))
         s1 = min(n_samples, int(round(float(mb["end_sec"]) * TARGET_SR)))
-        f_level = str(spec_by_id.get(bid, {}).get("foley_level") or "").strip().lower()
+        sb_beat = spec_by_id.get(bid, {})
+        f_level = str(sb_beat.get("foley_level") or "").strip().lower()
+        f_mode = str(sb_beat.get("flow_audio_mode") or "").strip().lower()
+        if f_mode in ("flow_dialogue", "flow_conversation", "flow_battle_cry"):
+            fg_speech_env[s0:s1] = 1.0
         if bid == vac_bid or str(mb.get("role") or "").lower() == "silence_vacuum":
             fade_n = min(s1 - s0, int(round(0.14 * TARGET_SR)))
             if fade_n > 2:
@@ -990,10 +1202,16 @@ def _build_v6_bgm_and_foley(
                 amb_buf[s0 + fade_n : s1] = 0.0
             w2[s0:s1] = 1.0
         else:
-            if f_level == "high":
+            if f_level == "high" and not is_v15_mode:
                 vac_env[s0:s1] *= 10.0 ** (-4.0 / 20.0)
-            if bid in climax_ids or bid in proud_ids or act >= 4:
+            if bid in proud_ids or act >= 5:
+                w4[s0:s1] = 1.0
+                if climax_boost_db > 0:
+                    dyn_env[s0:s1] *= 10.0 ** ((climax_boost_db * 0.50) / 20.0)
+            elif bid in climax_ids or act == 4:
                 w3[s0:s1] = 1.0
+                if climax_boost_db > 0:
+                    dyn_env[s0:s1] *= 10.0 ** (climax_boost_db / 20.0)
             elif act == 1:
                 w1[s0:s1] = 1.0
             else:
@@ -1005,27 +1223,50 @@ def _build_v6_bgm_and_foley(
     w1s = np.convolve(w1, kern, mode="same")
     w2s = np.convolve(w2, kern, mode="same")
     w3s = np.convolve(w3, kern, mode="same")
-    w_sum = np.maximum(1e-6, w1s + w2s + w3s)
+    w4s = np.convolve(w4, kern, mode="same")
+    w_sum = np.maximum(1e-6, w1s + w2s + w3s + w4s)
     bgm_raw = (
         bgm1 * np.sqrt(w1s / w_sum)[:, None]
         + bgm2 * np.sqrt(w2s / w_sum)[:, None]
         + bgm3 * np.sqrt(w3s / w_sum)[:, None]
+        + bgm4 * np.sqrt(w4s / w_sum)[:, None]
+    ) * np.convolve(dyn_env, kern, mode="same")[:, None]
+
+    vocal_sidechain_ref = (
+        (voice_buf + (0.70 * amb_buf * fg_speech_env[:, None])).astype(np.float32)
+        if is_v15_mode
+        else voice_buf
     )
 
-    # Lowpass prestige underscore <= 8.5kHz so vocals and steel/wood foley air stay crystal clear.
-    sos_lp = butter(3, 8500.0 / (0.5 * TARGET_SR), btype="lowpass", output="sos")
-    bgm_raw = np.column_stack([sosfilt(sos_lp, bgm_raw[:, 0]), sosfilt(sos_lp, bgm_raw[:, 1])]).astype(np.float32)
+    # Smooth pause swell during >=0.35s true vocal silence gaps (excluding in-scene Flow dialogue/battle cries)
+    pause_swell_db = float(bgm_plan.get("pause_swell_boost_db", 3.2 if is_v15_mode else 0.0))
+    if is_v15_mode and pause_swell_db > 0.0 and n_samples > TARGET_SR // 2:
+        v_abs = np.max(np.abs(vocal_sidechain_ref), axis=1) < 0.012
+        sk = max(3, int(round(0.28 * TARGET_SR)) | 1)
+        sk_win = np.hanning(sk).astype(np.float32)
+        sk_win /= sk_win.sum()
+        swell_w = np.convolve(v_abs.astype(np.float32), sk_win, mode="same")
+        swell_lin = 10.0 ** ((pause_swell_db * np.clip(swell_w, 0.0, 1.0)) / 20.0)
+        bgm_raw *= swell_lin[:, None]
 
-    pause_level_db = float(bgm_plan.get("pause_level_db", -19.0))
+    # Lowpass underscore cleanly while preserving warm strings/brass up to 11.5kHz in V15 cinema mode.
+    bgm_lp_hz = 11500.0 if is_v15_mode else 8500.0
+    sos_lp = butter(3, bgm_lp_hz / (0.5 * TARGET_SR), btype="lowpass", output="sos")
+    bgm_raw = np.column_stack([sosfilt(sos_lp, bgm_raw[:, 0]), sosfilt(sos_lp, bgm_raw[:, 1])]).astype(np.float32)
+    if orch_src == "v5_synth":
+        bgm_raw, _ = apply_anti_gong_spectral_guard(bgm_raw, sr=TARGET_SR, max_crest=38.0)
+
+    default_pause_db = -12.8 if is_v15_mode else -19.0
+    pause_level_db = float(bgm_plan.get("pause_level_db", default_pause_db))
     bgm_scaled = bgm_raw * (10.0 ** (pause_level_db / 20.0))
     bgm_ducked = _apply_spectral_sidechain_duck(
         bgm_scaled,
-        voice_buf,
-        speech_mid_duck_db=float(bgm_plan.get("speech_mid_duck_db", -11.5)),
-        sub_duck_db=float(bgm_plan.get("sub_duck_db", -4.5)),
+        vocal_sidechain_ref,
+        speech_mid_duck_db=float(bgm_plan.get("speech_mid_duck_db", -6.5 if is_v15_mode else -11.5)),
+        sub_duck_db=float(bgm_plan.get("sub_duck_db", -1.6 if is_v15_mode else -4.5)),
         sr=TARGET_SR,
     )
-    fi, fo = min(n_samples // 10, int(0.20 * TARGET_SR)), min(n_samples // 10, int(0.35 * TARGET_SR))
+    fi, fo = min(n_samples // 10, int(0.20 * TARGET_SR)), min(n_samples // 10, int(0.45 * TARGET_SR))
     if fi > 1:
         vac_env[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
     if fo > 1:
@@ -1033,6 +1274,8 @@ def _build_v6_bgm_and_foley(
     bgm_final = (bgm_ducked * vac_env[:, None]).astype(np.float32)
     return bgm_final, amb_buf, voice_active_rms, voice_active_db, {
         "pause_level_db": pause_level_db,
+        "orchestra_source": orch_src,
+        "climax_boost_db": climax_boost_db,
         "foley_diag": foley_diag,
     }
 
@@ -1156,19 +1399,18 @@ def _synth_v7_hud_tick(*, sr: int = TARGET_SR) -> np.ndarray:
 
 
 def _synth_v7_climax_boom(*, sr: int = TARGET_SR) -> np.ndarray:
-    """Synthesize deep climax downbeat boom following silence_vacuum."""
+    """Synthesize deep warm sub-bass + war-drum chest boom following silence_vacuum (zero metallic gong tones)."""
     dur = 1.15
     n = int(round(dur * sr))
     tt = np.arange(n, dtype=np.float64) / sr
+    rng = np.random.default_rng(7011)
     sub = np.sin(2.0 * np.pi * np.cumsum(34.0 + 62.0 * np.exp(-tt / 0.08)) / sr) * np.exp(-tt / 0.42)
-    gong = (
-        0.50 * np.sin(2.0 * np.pi * 62.0 * tt) * np.exp(-tt / 0.48)
-        + 0.42 * np.sin(2.0 * np.pi * 124.0 * tt) * np.exp(-tt / 0.36)
-        + 0.25 * np.sin(2.0 * np.pi * 186.0 * tt) * np.exp(-tt / 0.24)
-    )
-    mono = (0.72 * sub + 0.48 * gong) * np.minimum(1.0, tt / 0.004)
+    drum = np.sin(2.0 * np.pi * np.cumsum(54.0 + 48.0 * np.exp(-tt / 0.025)) / sr) * np.exp(-tt / 0.24)
+    bp = butter(2, [140.0 / (0.5 * sr), 950.0 / (0.5 * sr)], btype="bandpass", output="sos")
+    skin = sosfilt(bp, rng.normal(0.0, 0.65, n)) * np.exp(-tt / 0.032)
+    mono = (0.72 * sub + 0.52 * drum + 0.28 * skin) * np.minimum(1.0, tt / 0.004)
     st = np.column_stack([mono, np.roll(mono, int(0.0022 * sr)) * 0.96]).astype(np.float32)
-    st = _lp_warm_stereo(st, sr=sr, cutoff_hz=6800.0)
+    st = _lp_warm_stereo(st, sr=sr, cutoff_hz=2600.0)
     pk = float(np.max(np.abs(st))) if len(st) else 1.0
     return (st / max(1e-6, pk)).astype(np.float32)
 
@@ -1199,7 +1441,7 @@ def build_v7_model_twin_soundstage_mix(
 
     # 1. t = 0.04s Hook Sub-Drop + Steel/Drum Transient (-10..-12 dBFS peak over local bed)
     hook_hit = _synth_v7_hook_impact_drop(sr=TARGET_SR)
-    hook_peak = float(np.clip(max(0.26, voice_active_rms * 2.05), 0.25, 0.315))
+    hook_peak = float(np.clip(max(0.285, voice_active_rms * 2.05), 0.275, 0.315))
     place_stereo_sfx(sfx_buf, hook_hit * hook_peak, start_sec=0.04, pan=0.0, gain=1.0, sr=TARGET_SR)
     placed_events.append({
         "kind": "v7_hook_sub_drop",
@@ -1235,6 +1477,7 @@ def build_v7_model_twin_soundstage_mix(
             cur += c_len
             chunk_ends.add(cur - 1)
 
+        disable_cut_whooshes = bool(short_spec.get("disable_synth_cut_whooshes") or bgm_plan.get("organic_sfx_only"))
         local_bed = bgm_final + amb_buf
         cum_cut_f = poster_frames
         for k in range(n_beats - 1):
@@ -1253,6 +1496,8 @@ def build_v7_model_twin_soundstage_mix(
                 continue
 
             is_climax_drop = curr_is_vac or (next_bid in climax_ids and k > 0 and str(curr_mb.get("beat_id") or "") not in climax_ids)
+            if disable_cut_whooshes and not is_climax_drop:
+                continue
             if is_climax_drop:
                 accent = _synth_v7_climax_boom(sr=TARGET_SR)
                 place_at = max(0.0, cut_sec - 0.015)
@@ -1291,38 +1536,39 @@ def build_v7_model_twin_soundstage_mix(
                 "target_lift_db": round(target_db_lift, 2),
             })
 
-    # 3. Subtle HUD Tick Cues (-20 dBFS peak) synced to HUD card entrances
+    # 3. Subtle HUD Tick Cues (-20 dBFS peak) synced to HUD card entrances unless suppressed by organic_sfx_only
     beat_by_id = {str(b["beat_id"]): b for b in measured_beats}
     total_dur = n_samples / float(TARGET_SR)
     hud_tick = _synth_v7_hud_tick(sr=TARGET_SR)
     hud_tick_peak = 10.0 ** (-20.0 / 20.0)
-    for st in short_spec.get("hud_stamps") or []:
-        kind = str(st.get("kind") or "heroic_banner")
-        if kind not in ("v7_hook_headline", "v7_stat_versus", "chronicle_stamp", "heroic_banner"):
-            continue
-        bid = str(st.get("beat_id") or "")
-        if bid not in beat_by_id:
-            continue
-        mb = beat_by_id[bid]
-        b_start = float(mb["start_sec"])
-        end_bid = str(st.get("end_beat_id") or "").strip()
-        if kind == "v7_hook_headline":
-            hud_start = max(0.08, b_start + 0.06)
-        else:
-            hud_start = max(0.15 if end_bid else 0.22, b_start + (0.05 if end_bid else 0.15))
-        if hud_start >= total_dur - 0.1:
-            continue
-        is_vac_beat = (bid == vac_bid) or (str(mb.get("role") or "").lower() == "silence_vacuum")
-        if is_vac_beat:
-            continue
-        place_stereo_sfx(sfx_buf, hud_tick * hud_tick_peak, start_sec=hud_start, pan=0.10, gain=1.0, sr=TARGET_SR)
-        placed_events.append({
-            "kind": "v7_hud_tick",
-            "hud_kind": kind,
-            "beat_id": bid,
-            "placed_at_sec": round(hud_start, 4),
-            "peak_dbfs": -20.0,
-        })
+    if not bool(short_spec.get("disable_synth_cut_whooshes") or bgm_plan.get("organic_sfx_only")):
+        for st in short_spec.get("hud_stamps") or []:
+            kind = str(st.get("kind") or "heroic_banner")
+            if kind not in ("v7_hook_headline", "v7_stat_versus", "chronicle_stamp", "heroic_banner"):
+                continue
+            bid = str(st.get("beat_id") or "")
+            if bid not in beat_by_id:
+                continue
+            mb = beat_by_id[bid]
+            b_start = float(mb["start_sec"])
+            end_bid = str(st.get("end_beat_id") or "").strip()
+            if kind == "v7_hook_headline":
+                hud_start = max(0.08, b_start + 0.06)
+            else:
+                hud_start = max(0.15 if end_bid else 0.22, b_start + (0.05 if end_bid else 0.15))
+            if hud_start >= total_dur - 0.1:
+                continue
+            is_vac_beat = (bid == vac_bid) or (str(mb.get("role") or "").lower() == "silence_vacuum")
+            if is_vac_beat:
+                continue
+            place_stereo_sfx(sfx_buf, hud_tick * hud_tick_peak, start_sec=hud_start, pan=0.10, gain=1.0, sr=TARGET_SR)
+            placed_events.append({
+                "kind": "v7_hud_tick",
+                "hud_kind": kind,
+                "beat_id": bid,
+                "placed_at_sec": round(hud_start, 4),
+                "peak_dbfs": -20.0,
+            })
 
     # Preserve strict silence_vacuum stillness during vacuum pause window
     for mb in measured_beats:
@@ -1333,11 +1579,104 @@ def build_v7_model_twin_soundstage_mix(
             if s1 > s0:
                 sfx_buf[s0:s1] = 0.0
 
-    sfx_buf = _lp_warm_stereo(sfx_buf, sr=TARGET_SR, cutoff_hz=8200.0)
+    if not bool(short_spec.get("disable_synth_cut_whooshes") or bgm_plan.get("organic_sfx_only")):
+        sfx_buf = _lp_warm_stereo(sfx_buf, sr=TARGET_SR, cutoff_hz=8200.0)
     return bgm_final, amb_buf, sfx_buf, {
         "mode": "v7_model_twin_soundstage",
         "voice_active_rms_db": round(voice_active_db, 2),
         "bgm_pause_level_db": meta["pause_level_db"],
+        "orchestra_source": meta.get("orchestra_source", "v5_synth"),
+        "climax_boost_db": meta.get("climax_boost_db", 0.0),
         "veo_foley": meta["foley_diag"],
         "placed_events": placed_events,
     }
+
+
+def _resolve_v15_sfx_path(stem_name: str) -> Path | None:
+    for folder in (CC0_SFX_DIR, SYS_DIR / "assets" / "sfx", SFX_V5_DIR):
+        cand = folder / stem_name
+        if cand.is_file():
+            return cand
+    return None
+
+
+def build_v15_flow_cinema_soundstage_mix(
+    voice_buf: np.ndarray,
+    measured_beats: list[dict[str, Any]],
+    short_spec: dict[str, Any],
+    *,
+    clips_dir: Path,
+    work_dir: Path,
+    words: list[dict[str, Any]] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
+    """Build V15/V16 5-Layer Flow Cinema Soundstage: Narrator + Foreground Flow Speech/Cries + 4-Act CC0 Orchestra + Organic SFX."""
+    bgm_final, amb_buf, sfx_buf, diag = build_v7_model_twin_soundstage_mix(
+        voice_buf,
+        measured_beats,
+        short_spec,
+        clips_dir=clips_dir,
+        work_dir=work_dir,
+        words=words,
+    )
+
+    n_samples = len(voice_buf)
+    mono = np.sqrt(0.5 * (voice_buf[:, 0] ** 2 + voice_buf[:, 1] ** 2))
+    hop = max(1, TARGET_SR // 100)
+    nf = len(mono) // hop
+    if nf > 0:
+        frm = np.sqrt(np.mean(mono[: nf * hop].reshape(nf, hop) ** 2, axis=1))
+        act = frm[frm > 0.015]
+        voice_active_rms = float(np.sqrt(np.mean(act**2))) if len(act) else float(np.sqrt(np.mean(mono**2))) + 1e-8
+    else:
+        voice_active_rms = float(np.sqrt(np.mean(mono**2))) + 1e-8
+
+    by_id = {str(b["beat_id"]): b for b in measured_beats}
+    explicit_placed: list[dict[str, Any]] = []
+    for cue in short_spec.get("sfx_cues") or []:
+        bid = str(cue.get("beat_id") or "")
+        if bid not in by_id:
+            continue
+        stem_name = str(cue.get("stem") or "").strip()
+        if not stem_name:
+            continue
+        stem_path = _resolve_v15_sfx_path(stem_name)
+        if stem_path is None:
+            logger.warning("Skipping missing V15 SFX stem: %s", stem_name)
+            continue
+        stem = _ensure_stereo(_read_wav_stereo(stem_path, target_sr=TARGET_SR))
+        stem, _ = apply_anti_gong_spectral_guard(stem, sr=TARGET_SR, max_crest=40.0)
+        stem = _lp_warm_stereo(stem, sr=TARGET_SR, cutoff_hz=float(cue.get("lowpass_hz", 4800.0)))
+
+        mb = by_id[bid]
+        placed_at = max(0.0, float(mb["start_sec"]) + float(cue.get("offset_sec", 0.04)))
+        max_dur_sec = float(cue.get("max_dur_sec") or (float(mb["duration_sec"]) + 0.45))
+        max_samps = max(256, min(len(stem), int(round(max_dur_sec * TARGET_SR))))
+        if max_samps < len(stem):
+            stem = stem[:max_samps].copy()
+            fade_out = min(len(stem) // 5, int(round(0.18 * TARGET_SR)))
+            if fade_out > 4:
+                stem[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)[:, None]
+
+        t_db = float(cue.get("rel_voice_db", -11.5))
+        act_mask = np.abs(stem) > 0.005
+        stem_rms = float(np.sqrt(np.mean(stem[act_mask] ** 2))) if np.any(act_mask) else 0.05
+        stem_cal = stem * float((voice_active_rms * (10.0 ** (t_db / 20.0))) / max(1e-6, stem_rms))
+        max_pk = max(0.28, voice_active_rms * 1.25)
+        cur_pk = float(np.max(np.abs(stem_cal))) if len(stem_cal) else 0.0
+        if cur_pk > max_pk:
+            stem_cal *= max_pk / cur_pk
+        place_stereo_sfx(sfx_buf, stem_cal, start_sec=placed_at, pan=float(cue.get("pan", 0.0)), gain=1.0, sr=TARGET_SR)
+        explicit_placed.append({
+            "kind": "v15_explicit_sfx",
+            "beat_id": bid,
+            "stem": stem_name,
+            "placed_at_sec": round(placed_at, 4),
+            "rel_voice_db": round(t_db, 2),
+        })
+
+    if n_samples > 0:
+        sfx_buf = _lp_warm_stereo(sfx_buf, sr=TARGET_SR, cutoff_hz=7200.0)
+    diag["mode"] = "v15_flow_cinema_soundstage"
+    diag["explicit_sfx_count"] = len(explicit_placed)
+    diag["placed_events"] = list(diag.get("placed_events") or []) + explicit_placed
+    return bgm_final, amb_buf, sfx_buf, diag

@@ -58,6 +58,46 @@ CLEAN_35MM_TAIL = (
     "no watermarks, no UI overlays."
 )
 
+CLEAN_35MM_FLOW_DIALOGUE_TAIL = (
+    "Shot on 35mm Kodak Vision3 500T film, historical battle cinema docudrama, crisp optical clarity, "
+    "deep-focus 35mm anamorphic depth, practical period-accurate wardrobe and set, plain unmarked banners "
+    "with zero letters or glyphs, lips moving in exact natural sync with spoken line, "
+    "realistic outdoor battlefield acoustics, zero background music, no text, no captions, "
+    "no watermarks, no UI overlays."
+)
+
+EAST_ASIAN_DAI_VIET_PHYSIOGNOMY_LOCK = (
+    "100% authentic East Asian Vietnamese and ancient Chinese physiognomy on every person, soldier, and background figure "
+    "(jet-black hair tied in topknots under period helmets or cloth headscarves, sun-weathered warm East Asian skin, "
+    "dark brown eyes, East Asian facial bone structure; strictly ZERO Caucasian, European, Western, Roman, Viking, "
+    "or Hollywood faces, ZERO brown or blonde hair, ZERO bushy Western beards)"
+)
+
+
+def detect_horizontal_panel_split(image_path: Path | str) -> bool:
+    """Return True when an image contains an unintended 2-panel horizontal diptych divider across its middle band."""
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(image_path) as im:
+        arr = np.asarray(im.convert("RGB"), dtype=np.float32)
+    h, w, _ = arr.shape
+    if h < 64 or w < 64:
+        return False
+    y0 = max(1, int(round(h * 0.45)))
+    y1 = min(h - 2, int(round(h * 0.55)))
+    band = arr[y0:y1, :, :]
+    # 1. Sharp dark/uniform horizontal stripe across almost full width
+    row_std = np.std(band, axis=(1, 2))
+    if np.any(row_std < 8.0):
+        return True
+    # 2. Abrupt full-width vertical seam edge (top image ending sharply into a different bottom panel)
+    vert_diff = np.mean(np.abs(arr[y0 + 1 : y1 + 1, :, :] - arr[y0:y1, :, :]), axis=2)
+    strong_cols_frac = np.mean(vert_diff > 55.0, axis=1)
+    if np.any(strong_cols_frac >= 0.85):
+        return True
+    return False
+
 _CELEBRITY_TRIGGER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"(?i:\b(?:resembling|look(?:s|ing)?\s+like|in\s+the\s+likeness\s+of|likeness\s+of|played\s+by|portrayed\s+by))\s+"
@@ -797,6 +837,8 @@ def _enrich_prompt_with_continuity(
     location: str,
     profile: dict[str, Any] | None,
     set_entry: dict[str, Any] | None,
+    *,
+    dialogue_native: bool = False,
 ) -> str:
     """Build or idempotently enrich a 5-block 35mm cinema prompt with locked character & set continuity."""
     cleaned_prompt = sanitize_benign_face_dna(_clean_prompt_fog(prompt))
@@ -815,7 +857,7 @@ def _enrich_prompt_with_continuity(
             parts.append(f"Character wardrobe continuity: {face_dna}; {wardrobe}{prop_clause}.")
         if atmos_lock:
             parts.append(f"{atmos_lock}.")
-        parts.append(CLEAN_35MM_TAIL)
+        parts.append(CLEAN_35MM_FLOW_DIALOGUE_TAIL if dialogue_native else CLEAN_35MM_TAIL)
         return " ".join(parts)
 
     # Existing prompt: inject character wardrobe + benign face DNA idempotently if not already present.
@@ -823,12 +865,23 @@ def _enrich_prompt_with_continuity(
         continuity_clause = f"Depicted with consistent period-accurate features ({face_dna}) and wearing {wardrobe}{prop_clause}."
         cleaned_prompt = f"{cleaned_prompt.rstrip('. ')}. {continuity_clause}"
 
-    # Ensure Zero-Text & closed-lips clean-frame lock is always present on raw Flow prompts.
+    if dialogue_native:
+        cleaned_prompt = re.sub(
+            r",?\s*(?:lips\s+(?:firmly\s+)?closed[^,.]*|mouths?\s+closed|zero\s+lip[- ]?flap|no\s+talking|zero\s+speech)",
+            "",
+            cleaned_prompt,
+            flags=re.IGNORECASE,
+        )
+
+    # Ensure Zero-Text & speech lock matches dialogue_source
     low = cleaned_prompt.lower()
     tail_additions: list[str] = []
     if "plain unmarked" not in low and "zero letters" not in low:
         tail_additions.append("plain unmarked banners with zero letters or glyphs")
-    if "closed" not in low and "no talking" not in low:
+    if dialogue_native:
+        if "lips moving" not in low:
+            tail_additions.append("lips moving in exact natural sync with spoken line, realistic outdoor battlefield acoustics, zero background music")
+    elif "closed" not in low and "no talking" not in low:
         tail_additions.append("lips firmly closed in silent physical action")
     if "no text" not in low and "zero text" not in low:
         tail_additions.append("no text, no captions, no watermarks, no UI overlays")
@@ -850,7 +903,37 @@ def apply_cast_continuity_to_spec(
 
     spec = copy.deepcopy(short_spec)
     eff_channel = str(spec.get("channel_id") or channel_id or "su_ke_lai")
-    vault_data = vault if vault is not None else load_character_vault(eff_channel)
+    vault_data = copy.deepcopy(vault if vault is not None else load_character_vault(eff_channel))
+    raw_vault_chars = list(vault_data.get("characters") or [])
+    by_id_seed = {str(c.get("character_id")): i for i, c in enumerate(raw_vault_chars) if c.get("character_id")}
+    for rc in spec.get("character_roster") or []:
+        if not isinstance(rc, dict) or not rc.get("character_id"):
+            continue
+        norm_c = copy.deepcopy(rc)
+        if not norm_c.get("signature_weapons_and_props"):
+            sp_val = norm_c.get("signature_props")
+            if isinstance(sp_val, list):
+                norm_c["signature_weapons_and_props"] = sp_val
+            elif isinstance(sp_val, str) and sp_val.strip():
+                norm_c["signature_weapons_and_props"] = [sp_val.strip()]
+            else:
+                norm_c["signature_weapons_and_props"] = []
+        norm_c.setdefault("name_vi", norm_c["character_id"])
+        norm_c.setdefault("aliases", [norm_c.get("name_vi", norm_c["character_id"])])
+        norm_c.setdefault("faction", "dai_viet")
+        norm_c.setdefault("role_archetype", "commander")
+        norm_c.setdefault("lighting_and_color_palette", {"lighting_key": "amber_brazier", "primary_hex": "#8B1E24", "accent_hex": "#D4A037"})
+        norm_c.setdefault("anti_anachronism_bans", [])
+        norm_c.setdefault("face_and_age_dna", "")
+        norm_c.setdefault("armor_and_wardrobe_lock", "")
+        norm_c.setdefault("sample_frame_relpath", "")
+        cid_k = str(norm_c["character_id"])
+        if cid_k in by_id_seed:
+            raw_vault_chars[by_id_seed[cid_k]] = {**raw_vault_chars[by_id_seed[cid_k]], **norm_c}
+        else:
+            raw_vault_chars.append(norm_c)
+            by_id_seed[cid_k] = len(raw_vault_chars) - 1
+    vault_data["characters"] = raw_vault_chars
     characters = vault_data.get("characters") or []
     sets = vault_data.get("sets") or []
     sets_by_id = {str(s.get("set_id") or s.get("location_id")): s for s in sets if isinstance(s, dict)}
@@ -888,8 +971,9 @@ def apply_cast_continuity_to_spec(
             "set_id": detected["set_ids"][0] if detected["set_ids"] else "",
         }
 
-        beat_cids = list(det_beat["character_ids"])
-        visual_cids = list(det_beat["visual_character_ids"])
+        explicit_cids = [str(c).strip() for c in (beat.get("character_ids") or []) if str(c).strip()]
+        beat_cids = list(dict.fromkeys([*explicit_cids, *det_beat["character_ids"]]))
+        visual_cids = list(dict.fromkeys([*explicit_cids, *det_beat["visual_character_ids"]]))
 
         # If caller explicitly passed `character_ids` (e.g., 1-click Apply Cast on a generic/scaffolded spec),
         # prioritize requested IDs and bind generic human/commander beats to the requested hero/opponent.
@@ -941,6 +1025,14 @@ def apply_cast_continuity_to_spec(
         primary_visual_cid = visual_cids[0] if visual_cids else None
         primary_profile = by_id.get(primary_visual_cid) if primary_visual_cid else None
 
+        flow_audio_mode = str(beat.get("flow_audio_mode") or "").strip().lower()
+        is_flow_dialogue = (
+            str(beat.get("dialogue_source") or "").strip().lower() == "flow_native"
+            or flow_audio_mode in ("flow_dialogue", "flow_conversation", "flow_battle_cry")
+        )
+        eth_lock = str(spec.get("ethnicity_lock") or ("east_asian_viet_sinosphere" if eff_channel == "su_ke_lai" else "")).strip()
+        need_east_asian_lock = eth_lock == "east_asian_viet_sinosphere" and beat.get("person_count") != 0
+
         if primary_visual_cid and primary_profile:
             if not beat.get("lighting_key"):
                 pal = primary_profile.get("lighting_and_color_palette") or {}
@@ -966,6 +1058,7 @@ def apply_cast_continuity_to_spec(
                 str(beat.get("location") or ""),
                 primary_profile,
                 set_entry,
+                dialogue_native=is_flow_dialogue,
             )
         else:
             # Non-character landscape/prop beat: still sanitize fog/text and preserve Clean-Frame Law.
@@ -978,7 +1071,15 @@ def apply_cast_continuity_to_spec(
                     str(beat.get("location") or ""),
                     None,
                     set_entry,
+                    dialogue_native=is_flow_dialogue,
                 )
+
+        if need_east_asian_lock and beat.get("prompt"):
+            p_low = str(beat["prompt"]).lower()
+            if "no human" not in p_low and "zero caucasian" not in p_low:
+                beat["prompt"] = f"{str(beat['prompt']).rstrip('. ')}. {EAST_ASIAN_DAI_VIET_PHYSIOGNOMY_LOCK}."
+        if beat.get("visual_prompt"):
+            beat["visual_prompt"] = beat.get("prompt", beat["visual_prompt"])
 
     spec[beats_key] = beats
     spec["cast_roster"] = [_build_cast_roster_entry(by_id[cid]) for cid in final_roster_ids if cid in by_id]
@@ -990,11 +1091,14 @@ def apply_cast_continuity_to_spec(
 
 
 __all__ = [
+    "CLEAN_35MM_FLOW_DIALOGUE_TAIL",
     "CLEAN_35MM_TAIL",
+    "EAST_ASIAN_DAI_VIET_PHYSIOGNOMY_LOCK",
     "REQUIRED_CHARACTER_FIELDS",
     "VALID_FACTIONS",
     "apply_cast_continuity_to_spec",
     "detect_episode_cast_and_sets",
+    "detect_horizontal_panel_split",
     "get_vault_path",
     "load_character_vault",
     "sanitize_benign_face_dna",

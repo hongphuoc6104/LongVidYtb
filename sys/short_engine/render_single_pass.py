@@ -20,6 +20,7 @@ from colab_bridge.client import Client
 from colab_bridge.pool_manager import ColabPoolDispatcher, ColabPoolManager
 from flow_cdp.resource_locks import GlobalRenderIoLock
 from fx_warehouse.history_styles_10x10 import render_style_signature_hud_png
+from fx_warehouse.kodak_2383_lut import build_kodak_2383_ffmpeg_grade, generate_kodak_2383_cube_lut
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy.ndimage import maximum_filter1d
 from tools.produce_vn_dual_mode import (
@@ -100,6 +101,7 @@ def resolve_beat_xfade_transition(
     *,
     cinematic_v5: bool = False,
     viral_v7: bool = False,
+    cinema_clean_transitions: bool = False,
 ) -> str:
     """Resolve a beat-matched cinematic FFmpeg xfade or V7 cinema transition."""
     if viral_v7:
@@ -134,6 +136,9 @@ def resolve_beat_xfade_transition(
         )
         if is_reset:
             return "black_dip"
+
+        if cinema_clean_transitions:
+            return "hard_impact"
 
         if str(beat.get("transition_mode") or "").strip().lower() == "frame_link":
             return "hard_impact"
@@ -1587,6 +1592,10 @@ def plan_chunked_render_timeline(
 
     is_v7 = is_viral_v7_spec(short_spec)
     is_v5 = bool(short_spec.get("cinematic_v5")) or is_v7
+    cinema_clean = bool(short_spec.get("cinema_clean_transitions"))
+    default_scr = short_spec.get("default_sub_cut_ratio")
+    use_kodak_lut3d = str(short_spec.get("color_grade_mode") or "").strip().lower() == "kodak_2383_lut3d"
+    kodak_lut_grade = build_kodak_2383_ffmpeg_grade("kodak_2383.cube", deflicker=True, grain_strength=4) if use_kodak_lut3d else ""
     natural_realtime_seam = bool(short_spec.get("natural_realtime_seam"))
     manifest_items: list[dict[str, Any]] = []
     for i, (sb, bf) in enumerate(zip(classified_beats, base_list, strict=True)):
@@ -1594,7 +1603,13 @@ def plan_chunked_render_timeline(
         t_mode = str(sb.get("transition_mode") or "seam")
         prev_t_mode = str(classified_beats[i - 1].get("transition_mode") or "seam") if i > 0 else "none"
         prev_asset_mode = str(classified_beats[i - 1]["asset_mode"]) if i > 0 else "none"
-        xf_tr = resolve_beat_xfade_transition(sb, i, cinematic_v5=is_v5, viral_v7=is_v7)
+        xf_tr = resolve_beat_xfade_transition(
+            sb,
+            i,
+            cinematic_v5=is_v5,
+            viral_v7=is_v7,
+            cinema_clean_transitions=cinema_clean,
+        )
 
         is_last_global = i == n_beats - 1
         is_single_boundary = render_mode == "single_pass" and (i in chunk_ends)
@@ -1615,7 +1630,10 @@ def plan_chunked_render_timeline(
         render_frames = bf + overlap_frames
         trim_lead = asset_mode == "flow_video" and i > 0 and prev_asset_mode == "flow_video" and prev_t_mode == "frame_link" and ((i - 1) not in chunk_ends or render_mode == "two_pass")
         act_num = int(sb.get("act") or 2)
-        v5_grade = str(sb.get("color_grade_filter") or V5_ACT_COLOR_FILTERS.get(act_num, "")) if is_v5 else ""
+        if use_kodak_lut3d and not str(sb.get("color_grade_filter") or "").strip():
+            v5_grade = kodak_lut_grade
+        else:
+            v5_grade = str(sb.get("color_grade_filter") or V5_ACT_COLOR_FILTERS.get(act_num, "")) if is_v5 else ""
 
         if asset_mode == "2k_native_kenburns":
             local_src = (frames_dir / f"beat_{i:02d}.png") if frames_dir is not None else None
@@ -1640,10 +1658,20 @@ def plan_chunked_render_timeline(
                 raw_dur = float(rp["format"]["duration"])
                 vs = next(s for s in rp["streams"] if s.get("codec_type") == "video")
                 raw_fps = _parse_rate(vs.get("r_frame_rate"), default=24.0)
-                if render_frames / float(fps) > raw_dur:
-                    raise RuntimeError(f"Clip {i} ({sb['beat_id']}) render_frames={render_frames} exceeds raw_dur={raw_dur:.4f}s")
-                if trim_lead and (render_frames / float(fps)) > (raw_dur - 1.0 / raw_fps):
-                    raise RuntimeError(f"Clip {i} ({sb['beat_id']}) trim_lead exceeds raw_dur - 1 frame")
+                max_slowmo_stretch = float(sb.get("max_slowmo_stretch") or short_spec.get("max_slowmo_stretch") or 1.65)
+                target_sec = render_frames / float(fps)
+                if target_sec > raw_dur * max_slowmo_stretch:
+                    raise RuntimeError(
+                        f"Clip {i} ({sb['beat_id']}) render_frames={render_frames} ({target_sec:.3f}s) "
+                        f"exceeds {max_slowmo_stretch:.2f}x of raw_dur={raw_dur:.4f}s"
+                    )
+                if target_sec > raw_dur:
+                    logger.warning(
+                        "Clip %d (%s) target %.3fs > raw_dur %.3fs (%.2fx slow-mo stretch <= %.2fx)",
+                        i, sb["beat_id"], target_sec, raw_dur, target_sec / max(0.1, raw_dur), max_slowmo_stretch,
+                    )
+                if trim_lead and target_sec > (raw_dur - 1.0 / raw_fps) * max_slowmo_stretch:
+                    raise RuntimeError(f"Clip {i} ({sb['beat_id']}) trim_lead exceeds {max_slowmo_stretch:.2f}x of raw_dur - 1 frame")
             else:
                 if require_media:
                     raise FileNotFoundError(f"Missing Flow clip: {local_src}")
@@ -1657,6 +1685,8 @@ def plan_chunked_render_timeline(
                     usable_raw_dur = max(usable_raw_dur, target_vis_dur + (1.0 / raw_fps))
 
             raw_scr = sb.get("sub_cut_ratio")
+            if raw_scr is None and default_scr is not None:
+                raw_scr = default_scr
             if is_v7:
                 if raw_scr is not None:
                     sub_cut_ratio = None if float(raw_scr) <= 0.0 else float(raw_scr)
@@ -2349,9 +2379,13 @@ def _dispatch_chunks_parallel(
                 "items": c_items, "local_huds": local_huds,
             }
             bundle_zip = tmp_dir / f"chunk_{c_idx}_bundle.zip"
+            needs_lut = any("kodak_2383.cube" in str(ce.get("color_grade_filter") or "") for ce in c_items)
             with zipfile.ZipFile(bundle_zip, "w", compression=zipfile.ZIP_STORED) as zf:
                 zf.writestr("chunk_manifest.json", json.dumps(chunk_manifest, ensure_ascii=False, indent=2))
                 zf.writestr("run_chunk.py", REMOTE_SINGLE_PASS_CHUNK_SCRIPT if single_pass else REMOTE_PASS1_CHUNK_SCRIPT)
+                if needs_lut:
+                    lut_p = generate_kodak_2383_cube_lut(tmp_dir / "kodak_2383.cube", size=33)
+                    zf.write(lut_p, "kodak_2383.cube")
                 if chk["has_poster"]:
                     zf.write(poster_png, "poster_9x16.png")
                 for ce in c_items:

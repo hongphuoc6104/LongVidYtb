@@ -32,7 +32,7 @@ from PIL import Image
 
 logger = logging.getLogger("produce_serialized_short")
 
-VALID_VISUAL_MODES = ("hybrid_2k", "full_video")
+VALID_VISUAL_MODES = ("hybrid_2k", "full_video", "smart_max_flow")
 VALID_ASSET_MODES = ("flow_video", "2k_native_kenburns")
 STORY_OVERSCAN = 1.045
 THUMB_OVERSCAN = 1.015
@@ -54,13 +54,14 @@ def classify_hybrid_beats(
     short_spec: dict[str, Any],
     visual_mode: str = "hybrid_2k",
 ) -> list[dict[str, Any]]:
-    """Classify each beat as `flow_video` or `2k_native_kenburns`.
+    """Classify each beat as `flow_video` or `2k_native_kenburns` (and `smart_flow_tier` for `smart_max_flow`).
 
-    In `hybrid_2k`:
-    - Any beat participating in a `frame_link` pair (source or arrival target) is always `flow_video`.
-    - Explicit per-beat `asset_mode_override` (`flow_video` | `2k_native_kenburns`) is honored otherwise.
-    - Fallback without override keeps `tactical_sand_table` or calm `context`/`mechanism`/`payoff`
-      breakdowns/reflections outside Act 4 on `2k_native_kenburns`, and live beats on `flow_video`.
+    In `smart_max_flow`:
+    - `100%` of beats become `flow_video` (zero static Ken Burns).
+    - Hook (`idx == 0`), `flow_native` dialogue, `frame_link`, `oner_group_id`, and Act 4 Climax
+      route to `omni_hero` (`macaron_cookie` 1.0x gearbox).
+    - Remaining transition/context beats route to `veo_lite_seam` (`veo_3_1_lite` 10c Seam Mode),
+      delivering 100% animated cinema at ~45% lower credit burn.
     """
     if visual_mode not in VALID_VISUAL_MODES:
         raise ValueError(f"Unsupported visual_mode={visual_mode!r}; expected one of {VALID_VISUAL_MODES}")
@@ -71,6 +72,26 @@ def classify_hybrid_beats(
         entry = dict(beat)
         if visual_mode == "full_video":
             entry["asset_mode"] = "flow_video"
+            classified.append(entry)
+            continue
+        if visual_mode == "smart_max_flow":
+            entry["asset_mode"] = "flow_video"
+            prev_tmode = str(beats[idx - 1].get("transition_mode") or "").strip().lower() if idx > 0 else ""
+            curr_tmode = str(beat.get("transition_mode") or "").strip().lower()
+            act_num = int(beat.get("act") or 0)
+            is_hero = (
+                idx == 0
+                or str(beat.get("dialogue_source") or "").strip().lower() == "flow_native"
+                or str(beat.get("flow_audio_mode") or "").strip().lower()
+                in ("flow_dialogue", "flow_conversation", "flow_battle_cry")
+                or curr_tmode == "frame_link"
+                or prev_tmode == "frame_link"
+                or bool(str(beat.get("oner_group_id") or "").strip())
+                or act_num == 4
+            )
+            entry["smart_flow_tier"] = "omni_hero" if is_hero else "veo_lite_seam"
+            if not str(entry.get("video_model") or "").strip():
+                entry["video_model"] = "omni_flash" if is_hero else "veo_3_1_lite"
             classified.append(entry)
             continue
 
@@ -360,6 +381,106 @@ def _resolve_stage_a_beluga_profiles(
     return _ordered_stage_a_profiles(profiles=base, credits_path=credits_path)
 
 
+def format_isolated_flow_video_prompt(
+    beat: dict[str, Any],
+    base_motion_prompt: str,
+    *,
+    ethnicity_lock: str = "",
+) -> str:
+    """Isolate camera/motion block, ethnicity lock, dialogue/battle-cry audio, and diegetic SFX for Flow."""
+    import re as _re
+
+    visual_motion = str(base_motion_prompt or "").strip().rstrip(".")
+    d_source = str(beat.get("dialogue_source") or "").strip().lower()
+    f_mode = str(beat.get("flow_audio_mode") or "").strip().lower()
+    is_foreground_speech = (d_source == "flow_native") or (
+        f_mode in ("flow_dialogue", "flow_conversation", "flow_battle_cry")
+    )
+    if is_foreground_speech and visual_motion:
+        visual_motion = _re.sub(
+            r",?\s*(?:mouths?\s+(?:firmly\s+)?closed|lips\s+(?:firmly\s+)?closed[^,.]*|"
+            r"zero\s+lip[- ]?flap|no\s+talking|zero\s+speech)",
+            "",
+            visual_motion,
+            flags=_re.IGNORECASE,
+        ).strip(" ,.")
+
+    sfx_hint = str(beat.get("sfx_prompt") or beat.get("sfx_cue") or beat.get("ambience_hint") or "").strip()
+    blocks: list[str] = [f"{visual_motion}." if visual_motion else "Smooth 35mm anamorphic camera motion."]
+    if ethnicity_lock == "east_asian_viet_sinosphere" and beat.get("person_count") != 0:
+        if "zero caucasian" not in visual_motion.lower():
+            blocks.append(
+                "Every visible warrior and person has authentic East Asian Vietnamese or ancient Chinese facial features "
+                "and jet-black hair under period helmets; strictly zero Caucasian, European, or Western faces."
+            )
+
+    line = str(beat.get("spoken_line") or beat.get("tts_text") or "").strip()
+    voice_dna = str(beat.get("voice_dna_lock") or "").strip()
+    if f_mode == "flow_battle_cry":
+        shout = line or "Xung phong!"
+        sfx_tail = f" {sfx_hint.rstrip('.')}." if sfx_hint else ""
+        blocks.append(
+            f'Soldiers roar ferocious battle cries and shout "{shout}" in unison with intense emotion. '
+            f"Loud diegetic battlefield audio:{sfx_tail} resounding war drums, bronze horns, heavy weapon clashes. No background music."
+        )
+    elif f_mode in ("flow_dialogue", "flow_conversation") or d_source == "flow_native":
+        dna_prefix = f"Voice DNA: {voice_dna.rstrip('.')}. " if voice_dna else "Vietnamese historical martial command voice. "
+        line_clause = f'Character speaks urgently in crisp natural Vietnamese lip-sync: "{line}".' if line else "Character speaks naturally in crisp lip-sync."
+        sfx_clause = f"SFX & Ambience: {sfx_hint.rstrip('.')}." if sfx_hint else "Realistic diegetic outdoor battlefield acoustics."
+        blocks.append(f"{dna_prefix}{line_clause} {sfx_clause} No background music.")
+    elif sfx_hint:
+        blocks.append(f"SFX & Ambience: {sfx_hint.rstrip('.')}. No background music.")
+    elif "no background music" not in visual_motion.lower() and "zero background music" not in visual_motion.lower():
+        blocks.append("Realistic diegetic environmental acoustics only, zero background music.")
+    return " ".join(blocks).strip()
+
+
+def _resolve_beat_ingredient_refs(
+    beat: dict[str, Any],
+    spec_dir: Path,
+    sidecars_cache: dict[str, dict[str, Any]] | None = None,
+) -> tuple[str | None, list[str]]:
+    """Resolve up to 3 Flow Ingredient `reference_media_ids` sharing a single pinned profile."""
+    raw_refs = [
+        str(x).strip()
+        for x in (beat.get("ingredient_refs") or beat.get("character_ids") or [])
+        if str(x).strip()
+    ]
+    if not raw_refs:
+        return None, []
+
+    anchors_dir = spec_dir / "character_anchors"
+    per_ref_profiles: list[dict[str, str]] = []
+    for ref_id in raw_refs[:3]:
+        meta: dict[str, Any] = {}
+        if sidecars_cache and ref_id in sidecars_cache:
+            meta = sidecars_cache[ref_id]
+        elif (anchors_dir / f"{ref_id}.json").is_file():
+            try:
+                meta = json.loads((anchors_dir / f"{ref_id}.json").read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        pmap = {
+            str(k): str(v)
+            for k, v in (meta.get("profile_media_ids") or {}).items()
+            if ":" not in str(k) and v
+        }
+        if pmap:
+            per_ref_profiles.append(pmap)
+
+    if not per_ref_profiles:
+        return None, []
+    common_profs = sorted(set.intersection(*(set(m.keys()) for m in per_ref_profiles)))
+    if not common_profs:
+        # Fallback to first ingredient's best profile
+        first_prof = sorted(per_ref_profiles[0].keys())[0]
+        return first_prof, [per_ref_profiles[0][first_prof]]
+
+    chosen_prof = common_profs[0]
+    mids = [m[chosen_prof] for m in per_ref_profiles[:3]]
+    return chosen_prof, mids
+
+
 def run_flow_stage_a(
     short_spec: dict[str, Any],
     spec_dir: Path,
@@ -374,12 +495,13 @@ def run_flow_stage_a(
     staging_dir = work_root / "flow_raw_staging"
     frames_dir.mkdir(parents=True, exist_ok=True)
     staging_dir.mkdir(parents=True, exist_ok=True)
+    sidecar_cache = short_spec.get("character_anchor_sidecars") if isinstance(short_spec.get("character_anchor_sidecars"), dict) else None
 
     logger.info("[STUDIO_STAGE 1/3] Starting Flow Stage A BELUGA (%d beats, max_workers=%d)", len(beats), max_workers)
     parent_map = _resolve_1hop_parent_map(beats)
     pending_ids: set[str] = set()
-    for b in beats:
-        idx = int(b["beat_index"])
+    for pos_i, b in enumerate(beats):
+        idx = int(b.get("beat_index", pos_i))
         tid = f"short_beat_{idx:02d}"
         final_png = frames_dir / f"beat_{idx:02d}.png"
         if _valid_png(final_png, (1080, 1920), require_rgb=True):
@@ -389,8 +511,8 @@ def run_flow_stage_a(
         pending_ids.add(tid)
 
     jobs: list[dict[str, Any]] = []
-    for b in beats:
-        idx = int(b["beat_index"])
+    for pos_i, b in enumerate(beats):
+        idx = int(b.get("beat_index", pos_i))
         bid = str(b["beat_id"])
         tid = f"short_beat_{idx:02d}"
         if tid not in pending_ids:
@@ -405,16 +527,20 @@ def run_flow_stage_a(
                 pre_prof = sc_data.get("profile_id")
             except Exception:
                 pass
+        ing_prof, ing_mids = _resolve_beat_ingredient_refs(b, spec_dir, sidecars_cache=sidecar_cache)
+        if ing_prof and ing_mids and pre_prof and pre_prof != ing_prof:
+            pre_media_id = pre_prof = None
         jobs.append({
             "id": tid,
-            "prompt": b["prompt"],
+            "prompt": str(b.get("prompt") or b.get("visual_prompt") or ""),
             "raw_path": staging_dir / f"{tid}.jpg",
             "final_path": frames_dir / f"beat_{idx:02d}.png",
             "target_size": (1080, 1920),
             "overscan": STORY_OVERSCAN,
             "based_on": active_parent,
             "baseMediaId": pre_media_id,
-            "pinned_profile": pre_prof,
+            "pinned_profile": ing_prof or pre_prof,
+            "reference_media_ids": ing_mids,
             "priority": 5 if active_parent else 0,
         })
 
@@ -491,6 +617,9 @@ def run_flow_stage_a(
                     elif j.get("baseMediaId") and j.get("pinned_profile"):
                         payload["baseMediaId"] = j["baseMediaId"]
                         payload["pinned_profile"] = j["pinned_profile"]
+                    if j.get("reference_media_ids") and j.get("pinned_profile"):
+                        payload["pinned_profile"] = j["pinned_profile"]
+                        payload["reference_media_ids"] = list(j["reference_media_ids"])[:3]
                     pool.submit_task(payload, priority=j["priority"])
                 if not pool.wait_completion(timeout=2400.0):
                     raise RuntimeError("Stage A PersistentWorkerPool timed out")
@@ -576,11 +705,20 @@ def _resolve_stage_b_beat_model_and_duration(
     beat: dict[str, Any],
     *,
     is_v12_spec: bool,
+    measured_duration_sec: float | None = None,
 ) -> tuple[str, int | None]:
     """Resolve Stage B video model and optional explicit {4, 6, 8, 10}s clip duration for a beat."""
     raw_vm = str(beat.get("video_model") or "").strip()
     explicit_dur = _explicit_clip_duration_sec(beat)
-    beat_dur = _resolve_beat_duration_sec(beat)
+    beat_dur = max(_resolve_beat_duration_sec(beat), float(measured_duration_sec or 0.0))
+
+    # If real TTS audio + cushion exceeds a pre-TTS explicit_dur estimate, let the gearbox upgrade cleanly
+    if measured_duration_sec is not None and explicit_dur is not None and measured_duration_sec > float(explicit_dur):
+        explicit_dur = None
+
+    # Veo 3.1 Lite caps at ~8s; auto-upgrade >7.8s measured beats to Omni 1.2 Flash 10s
+    if measured_duration_sec is not None and measured_duration_sec > 7.8 and ("lite" in raw_vm.lower() or not raw_vm):
+        return ("omni_flash", _select_omni12_gearbox_duration(beat_dur))
 
     if raw_vm:
         if _is_omni12_model_name(raw_vm):
@@ -718,10 +856,25 @@ def run_flow_stage_b(
     """Generate Flow video clips ONLY for beats classified as `flow_video`."""
     t0 = time.monotonic()
     is_v12_spec = _is_v12_omni12_spec(short_spec)
+    eth_lock = str(
+        short_spec.get("ethnicity_lock")
+        or ("east_asian_viet_sinosphere" if str(short_spec.get("channel_id") or "").strip() == "su_ke_lai" else "")
+    ).strip()
     classified = classify_hybrid_beats(short_spec, visual_mode=visual_mode)
     flow_beats = [b for b in classified if b["asset_mode"] == "flow_video"]
     clips_dir = spec_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
+
+    measured_dur_by_id: dict[str, float] = {}
+    timings_p = spec_dir / "audio_timings.json"
+    if timings_p.is_file():
+        try:
+            tdata = json.loads(timings_p.read_text(encoding="utf-8"))
+            for tb in tdata.get("beats") or []:
+                if tb.get("beat_id") and tb.get("duration_sec"):
+                    measured_dur_by_id[str(tb["beat_id"])] = float(tb["duration_sec"]) + 0.25
+        except Exception:
+            measured_dur_by_id = {}
 
     if not flow_beats:
         return {"status": "completed", "elapsed_sec": 0.0, "clips_count": 0, "total_credit_cost": 0}
@@ -777,8 +930,8 @@ def run_flow_stage_b(
             ):
                 continue
 
-            dur1 = _resolve_beat_duration_sec(b1)
-            dur2 = _resolve_beat_duration_sec(b2)
+            dur1 = max(_resolve_beat_duration_sec(b1), measured_dur_by_id.get(bid1, 0.0))
+            dur2 = max(_resolve_beat_duration_sec(b2), measured_dur_by_id.get(bid2, 0.0))
             pair_id = f"{bid1}_{bid2}_oner"
             p1 = str(b1.get("motion_prompt") or (pair_by_id[bid1].motion_prompt if bid1 in pair_by_id else "")).strip()
             p2 = str(b2.get("motion_prompt") or (pair_by_id[bid2].motion_prompt if bid2 in pair_by_id else "")).strip()
@@ -794,6 +947,12 @@ def run_flow_stage_b(
             sp.video_model = "omni_flash"
             sp.target_duration = round(dur1 + dur2, 4)
             sp.clip_duration_sec = 10  # type: ignore[attr-defined]
+            has_fg_speech = any(
+                str(bx.get("flow_audio_mode") or "").strip().lower() in ("flow_dialogue", "flow_conversation", "flow_battle_cry")
+                or str(bx.get("dialogue_source") or "").strip().lower() == "flow_native"
+                for bx in (b1, b2)
+            )
+            sp.no_talking_prompt_guard = not has_fg_speech
 
             explicit_end_bid = str(b2.get("end_beat_id") or b1.get("end_beat_id") or "").strip()
             lk1 = str(b1.get("lighting_key") or "").strip().lower()
@@ -830,21 +989,42 @@ def run_flow_stage_b(
 
         pos += 1
         bid = str(b1["beat_id"])
-        orig_i = int(b1["beat_index"])
+        orig_i = int(b1.get("beat_index", pos - 1))
         existing_clip = clips_dir / f"clip_{orig_i:02d}.mp4"
         if existing_clip.is_file() and existing_clip.stat().st_size > 200_000:
             continue
 
-        resolved_model, resolved_dur = _resolve_stage_b_beat_model_and_duration(b1, is_v12_spec=is_v12_spec)
-        beat_dur = _resolve_beat_duration_sec(b1)
+        measured_d = measured_dur_by_id.get(bid)
+        resolved_model, resolved_dur = _resolve_stage_b_beat_model_and_duration(
+            b1, is_v12_spec=is_v12_spec, measured_duration_sec=measured_d
+        )
+        beat_dur = max(_resolve_beat_duration_sec(b1), float(measured_d or 0.0))
         sp = copy.deepcopy(pair_by_id.get(bid) or ScenePairSpec(id=bid, start_image_path=img_map[bid]))
         sp.target_duration = beat_dur
-        sp.motion_prompt = str(b1.get("motion_prompt") or sp.motion_prompt)
+        raw_mp = str(b1.get("motion_prompt") or sp.motion_prompt)
+        f_mode_b1 = str(b1.get("flow_audio_mode") or "").strip().lower()
+        d_src_b1 = str(b1.get("dialogue_source") or "").strip().lower()
+        is_fg_speech = (d_src_b1 == "flow_native") or (
+            f_mode_b1 in ("flow_dialogue", "flow_conversation", "flow_battle_cry")
+        )
+        sp.motion_prompt = (
+            format_isolated_flow_video_prompt(b1, raw_mp, ethnicity_lock=eth_lock)
+            if (visual_mode == "smart_max_flow" or eth_lock or is_fg_speech)
+            else raw_mp
+        )
+        sp.no_talking_prompt_guard = not is_fg_speech
         sp.video_model = resolved_model
         raw_tmode = str(b1.get("transition_mode") or "seam").strip().lower()
         if resolved_dur is not None:
             sp.clip_duration_sec = resolved_dur  # type: ignore[attr-defined]
         end_bid = str(b1.get("end_beat_id") or "").strip()
+        if not end_bid and raw_tmode == "frame_link":
+            # Auto-bind adjacent matching-lighting beat when spec omits explicit end_beat_id
+            nxt_idx = next((idx_fb + 1 for idx_fb, fb in enumerate(flow_beats) if str(fb["beat_id"]) == bid), None)
+            if nxt_idx is not None and nxt_idx < len(flow_beats):
+                nxt_b = flow_beats[nxt_idx]
+                if str(b1.get("lighting_key") or "").strip().lower() == str(nxt_b.get("lighting_key") or "").strip().lower():
+                    end_bid = str(nxt_b["beat_id"])
         if (
             raw_tmode == "frame_link"
             and "lite" not in sp.video_model.lower()
