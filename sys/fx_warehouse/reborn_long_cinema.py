@@ -64,6 +64,166 @@ DEFAULT_COLOR_GRADE = "kodak_2383_anti_ai"
 VALID_COLOR_GRADES: tuple[str, ...] = ("kodak_2383_anti_ai", "none")
 DEFAULT_COLAB_RENDER_WORKERS = 6
 
+
+def resolve_colab_render_workers(
+    requested: int | str | None,
+    available_unique_accounts: int,
+) -> int:
+    """Resolve parallel Colab T4 render worker concurrency with zero <= 6 hard cap.
+
+    Scales freely up to ``max(1, int(available_unique_accounts))`` so multi-T4
+    rendering utilizes every unique authenticated Colab GPU account available.
+    """
+    avail = max(1, int(available_unique_accounts))
+    if requested is None:
+        return avail
+    if isinstance(requested, str):
+        token = requested.strip().lower()
+        if token in ("", "auto", "max", "all"):
+            return avail
+        req_val = int(token)
+    else:
+        req_val = int(requested)
+    if req_val < 1:
+        raise ValueError(f"requested colab render workers must be >= 1, got {requested!r}")
+    return min(req_val, avail)
+
+# Production style modes (backward-compatible default + Phương án 1 & 2)
+DEFAULT_STYLE_MODE = "v11_5_reborn"
+VALID_STYLE_MODES: tuple[str, ...] = ("v11_5_reborn", "pure_ai_film", "hybrid_85_15")
+
+# Docudrama multi-role voice & acoustic presets
+DEFAULT_SPEAKER_ROLE = "narrator"
+VALID_SPEAKER_ROLES: tuple[str, ...] = (
+    "narrator",
+    "commander_field",
+    "scout_messenger",
+    "imperial_edict",
+    "enemy_subtitled",
+)
+
+# Dual-Source Voice Contract: Google Flow native synchronized character dialogue
+# vs Narrator-only Colab OmniVoice (`VietNarrator_<channel_id>`)
+VALID_DIALOGUE_SOURCES: tuple[str, ...] = (
+    "",
+    "omnivoice_narrator",
+    "flow_native",
+    "silence",
+)
+
+DEFAULT_FLOW_CHARACTER_VOICE_PRESETS: dict[str, str] = {
+    "commander_field": (
+        "male, 42-year-old, deep baritone 108Hz register, weathered chest-resonant vocal timbre, "
+        "crisp Northern Vietnamese battlefield command cadence, "
+        "lips moving in exact natural sync, realistic outdoor acoustics, zero background music"
+    ),
+    "scout_messenger": (
+        "male, 24-year-old, urgent high tenor 165Hz register, breathless gritty urgent vocal timbre, "
+        "rapid Red River Delta Northern Vietnamese courier cadence, "
+        "lips moving in exact natural sync, realistic outdoor acoustics, zero background music"
+    ),
+    "imperial_edict": (
+        "male, 54-year-old, solemn low baritone 98Hz register, gravelly resonant ceremonial vocal timbre, "
+        "deliberate Thang Long Vietnamese royal court cadence, "
+        "lips moving in exact natural sync, realistic outdoor acoustics, zero background music"
+    ),
+    "enemy_subtitled": (
+        "male, 38-year-old, sharp mid-tenor 142Hz register, clipped metallic commanding vocal timbre, "
+        "brisk Southern Lingnan historical officer cadence with Vietnamese regional cadence contrast, "
+        "lips moving in exact natural sync, realistic outdoor acoustics, zero background music"
+    ),
+}
+
+SPEAKER_ROLE_AUDIO_PRESETS: dict[str, dict[str, Any]] = {
+    "narrator": {
+        "filter_chain": (
+            "highpass=f=80,"
+            "equalizer=f=180:t=q:w=1.1:g=1.2,"
+            "equalizer=f=3200:t=q:w=1.0:g=2.2,"
+            "equalizer=f=6500:t=q:w=1.2:g=1.5,"
+            "lowpass=f=15000"
+        ),
+        "gain_offset_db": 0.0,
+        "description": "Studio baritone documentary narrator",
+    },
+    "commander_field": {
+        "filter_chain": (
+            "highpass=f=110,"
+            "equalizer=f=240:t=q:w=1.0:g=2.0,"
+            "equalizer=f=2400:t=q:w=1.1:g=2.5,"
+            "acompressor=threshold=-16dB:ratio=3:attack=8:release=120,"
+            "lowpass=f=11000"
+        ),
+        "gain_offset_db": 0.4,
+        "description": "Resonant open-air battlefield command presence",
+    },
+    "scout_messenger": {
+        "filter_chain": (
+            "highpass=f=260,"
+            "equalizer=f=1800:t=q:w=1.0:g=3.2,"
+            "acompressor=threshold=-18dB:ratio=4:attack=5:release=80,"
+            "lowpass=f=4800"
+        ),
+        "gain_offset_db": 0.2,
+        "description": "Urgent mid-band watchtower/courier radio-like clarity",
+    },
+    "imperial_edict": {
+        "filter_chain": (
+            "highpass=f=90,"
+            "equalizer=f=220:t=q:w=1.0:g=2.4,"
+            "aecho=0.8:0.75:45|90:0.28|0.16,"
+            "lowpass=f=12000"
+        ),
+        "gain_offset_db": -0.2,
+        "description": "Solemn throne-hall / proclamation acoustic resonance",
+    },
+    "enemy_subtitled": {
+        "filter_chain": (
+            "highpass=f=240,"
+            "equalizer=f=1500:t=q:w=1.0:g=1.8,"
+            "aecho=0.8:0.8:32:0.18,"
+            "volume=0.88,"
+            "lowpass=f=5200"
+        ),
+        "gain_offset_db": -0.8,
+        "description": "Recessed foreign antagonist command paired with bottom-center Vietnamese subtitle",
+    },
+}
+
+# POV & Macro Cinematography shot classes + Compress-then-Explode pacing bounds
+VALID_SHOT_CLASSES: tuple[str, ...] = (
+    "1st_person_pov",
+    "macro_prop",
+    "frame_within_frame",
+    "high_angle_drone",
+    "council_blocking",
+    "over_the_shoulder",
+    "wide_establishing",
+    "tactical_map",
+    "chronicle_spotlight",
+)
+POV_MACRO_CORE_SHOT_CLASSES: tuple[str, ...] = (
+    "1st_person_pov",
+    "macro_prop",
+    "frame_within_frame",
+)
+
+COMPRESSION_CUT_RANGE_SEC: tuple[float, float] = (7.0, 9.0)
+CLIMAX_EXPLODE_CUT_RANGE_SEC: tuple[float, float] = (3.5, 4.6)
+VALID_PACING_PHASES: tuple[str, ...] = (
+    "",
+    "cold_open",
+    "compression",
+    "silence_drop",
+    "climax_explode",
+    "resolution",
+)
+
+HYBRID_CINEMA_SHARE_RANGE: tuple[float, float] = (0.80, 0.88)
+HYBRID_STRATEGIC_SHARE_RANGE: tuple[float, float] = (0.12, 0.20)
+HYBRID_PERIPHERAL_VIGNETTE_DARKNESS: float = 0.75
+CHRONICLE_TEXT_COLOR_HEX: str = "#FFF5D6"
+
 TARGET_SR = 48000
 FPS = 30
 WIDTH = 1920
@@ -168,22 +328,94 @@ ACT_INDEX_TO_PALETTE: dict[int, str] = {
 
 # V11.5 Hard Anti-AI Visual & Historical QA Rules (SSOT)
 ANTI_AI_QA_RULES: dict[str, Any] = {
-    "version": "11.5.0",
+    "version": "12.0.0",
     "historical_flag_anachronisms": {
         "banned_terms": [
             "red flag with yellow star",
+            "red-yellow-star flag",
+            "red banner with yellow star",
+            "red banner with gold star",
             "yellow star flag",
+            "national flag with star",
             "vietnam national flag",
             "modern vietnamese flag",
             "communist flag",
             "five-pointed star banner",
             "gold star red banner",
             "cờ đỏ sao vàng",
+            "cờ đỏ sao",
         ],
         "required_replacement": (
             "plain weathered period-accurate hemp, indigo, or faded bronze pennants "
             "with zero letters, zero modern emblems, and zero stars"
         ),
+    },
+    "camera_hud_timestamp_hallucinations": {
+        "banned_terms": [
+            "camcorder hud",
+            "camcorder overlay",
+            "camera timestamp",
+            "corner timestamp",
+            "date stamp",
+            "timecode overlay",
+            "vhs timestamp",
+            "rec indicator",
+            "blinking rec",
+        ],
+        "banned_regexes": [
+            r"(?<![a-z0-9])(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\s+(?:19|20)\d{2}(?![a-z0-9])",
+            r"(?<![A-Z0-9])REC(?![A-Z0-9])",
+            r"\[\s*rec\s*\]|\brec\s*[:•●]",
+        ],
+        "required_look": "clean unencumbered 35mm cinema frame with zero camera HUD, zero REC badge, and zero corner date stamps",
+    },
+    "modern_military_anachronisms": {
+        "pre_1900_banned_terms": [
+            "fighter jet",
+            "stealth aircraft",
+            "stealth bomber",
+            "helicopter",
+            "apache",
+            "f-16",
+            "f-22",
+            "f-35",
+            "c-130",
+            "c-130j",
+            "c-17",
+            "cargo plane",
+            "military aircraft",
+            "bomber plane",
+            "aircraft carrier",
+            "destroyer warship",
+            "steel battleship",
+            "guided missile",
+            "modern warship",
+            "speedboat",
+            "motorboat",
+            "main battle tank",
+            "armored personnel carrier",
+            "assault rifle",
+            "ak-47",
+            "machine gun",
+        ],
+        "pre_1990_banned_terms": [
+            "c-130j",
+            "c-17",
+            "f-35",
+            "f-22",
+            "stealth aircraft",
+            "stealth bomber",
+            "uav drone",
+            "quadcopter drone",
+        ],
+        "required_replacement": "period-accurate wooden war-junks, bamboo rafts, ironwood stakes, crossbows, spears, and historical gear",
+    },
+    "flow_sparkle_cleanup": {
+        "require_delogo": True,
+        "min_mp4_overscan": 1.08,
+        "recommended_mp4_overscan": 1.10,
+        "min_png_overscan": 1.015,
+        "watermark_pos": WATERMARK_POS,
     },
     "anti_plastic_cgi_bans": {
         "banned_terms": [
@@ -240,7 +472,8 @@ ANTI_AI_QA_RULES: dict[str, Any] = {
         "Shot on real 35mm Kodak Vision3 cinema film, weathered matte historical textures, "
         "organic asymmetric crowds, plain unmarked historical pennants, zero modern national flags, "
         "zero yellow stars, zero plastic waxy CGI skin, zero tilt-shift miniature look, "
-        "zero neon teal-orange AI glow, no text, no letters, no watermarks."
+        "zero neon teal-orange AI glow, zero corner camera timestamps, zero REC HUD, "
+        "zero modern military aircraft or warships, no text, no letters, no watermarks."
     ),
 }
 
@@ -353,16 +586,16 @@ class MovingCinemaSpec:
     chain_pattern: str = "balanced_2beat"
     clip_duration_range: tuple[float, float] = RAPID_TENSION_RANGE
     seam_mode: bool = True
-    model: str = "veo_3_1_lite"
+    model: str = "macaron_cookie"
 
     def validate(self) -> list[str]:
         errors: list[str] = []
         if not self.prompt.strip():
             errors.append("moving_cinema.prompt must not be empty")
         lo, hi = self.clip_duration_range
-        if lo < 1.0 or hi > 8.0 or lo > hi:
+        if lo < 1.0 or hi > 10.0 or lo > hi:
             errors.append(
-                f"clip_duration_range ({lo}, {hi}) out of bounds [1.0, 8.0]"
+                f"clip_duration_range ({lo}, {hi}) out of bounds [1.0, 10.0]"
             )
         if self.model not in ("veo_3_1_lite", "macaron_cookie"):
             errors.append(
@@ -389,6 +622,7 @@ class SpatialTerrainSpec:
     waypoint_step: int = 0
     de_modernize: bool = True
     sovereignty_markers: bool = True
+    peripheral_vignette_darkness: float = HYBRID_PERIPHERAL_VIGNETTE_DARKNESS
 
     def validate(self) -> list[str]:
         errors: list[str] = []
@@ -396,6 +630,8 @@ class SpatialTerrainSpec:
             errors.append("camera zoom out of safe range [0.5, 12.0]")
         if self.camera_fly_duration_sec < 1.0 or self.camera_fly_duration_sec > 10.0:
             errors.append("camera_fly_duration_sec must be in [1.0, 10.0]")
+        if self.peripheral_vignette_darkness < 0.0 or self.peripheral_vignette_darkness > 0.95:
+            errors.append("peripheral_vignette_darkness must be in [0.0, 0.95]")
         return errors
 
 
@@ -410,6 +646,8 @@ class ForensicRevealSpec:
     depth_of_field_blur: float = 12.0
     zero_rectangles: bool = True
     zero_left_stripes: bool = True
+    chronicle_source: str = ""
+    text_color_hex: str = CHRONICLE_TEXT_COLOR_HEX
 
     def validate(self) -> list[str]:
         errors: list[str] = []
@@ -424,6 +662,8 @@ class ForensicRevealSpec:
             errors.append("zero_rectangles must be True (0 PowerPoint boxes)")
         if not self.zero_left_stripes:
             errors.append("zero_left_stripes must be True")
+        if self.text_color_hex and not re.fullmatch(r"#[0-9A-Fa-f]{6}", self.text_color_hex.strip()):
+            errors.append(f"text_color_hex must be #RRGGBB, got {self.text_color_hex!r}")
         return errors
 
 
@@ -467,6 +707,7 @@ class CharacterAnchorSpec:
     aliases: list[str] = field(default_factory=list)
     anchor_image_path: str = ""
     profile_media_ids: dict[str, str] = field(default_factory=dict)
+    voice_dna_lock: str = ""
 
     def validate(self) -> list[str]:
         errors: list[str] = []
@@ -527,6 +768,12 @@ class BeatSpec:
     reuse_pilot_clip: str | None = None
     character_ids: list[str] = field(default_factory=list)
     act_palette: str = ""
+    speaker_role: str = DEFAULT_SPEAKER_ROLE
+    dialogue_source: str = ""
+    subtitle_vi: str = ""
+    shot_class: str = ""
+    pacing_phase: str = ""
+    target_duration_sec: float | None = None
 
     def effective_visual_channel(self) -> str:
         """Distinguish Flow aerial/underwater tactical beats from ground POV beats."""
@@ -555,6 +802,42 @@ class BeatSpec:
         # Silence/SFX-solo beats need no TTS text
         if not self.is_silence_drop and not self.tts_text.strip():
             errors.append(f"beat {self.beat_id}: tts_text required for non-silence beats")
+
+        # Docudrama multi-role voice & subtitle validation
+        if self.speaker_role not in VALID_SPEAKER_ROLES:
+            errors.append(
+                f"beat {self.beat_id}: speaker_role must be one of {VALID_SPEAKER_ROLES}, "
+                f"got {self.speaker_role!r}"
+            )
+        if self.dialogue_source not in VALID_DIALOGUE_SOURCES:
+            errors.append(
+                f"beat {self.beat_id}: dialogue_source must be one of {VALID_DIALOGUE_SOURCES}, "
+                f"got {self.dialogue_source!r}"
+            )
+        if (
+            self.speaker_role == "enemy_subtitled"
+            and not self.is_silence_drop
+            and not self.subtitle_vi.strip()
+        ):
+            errors.append(
+                f"beat {self.beat_id}: subtitle_vi is required when speaker_role='enemy_subtitled'"
+            )
+
+        # POV/macro shot class & compress-then-explode pacing phase validation
+        if self.shot_class and self.shot_class not in VALID_SHOT_CLASSES:
+            errors.append(
+                f"beat {self.beat_id}: shot_class must be one of {VALID_SHOT_CLASSES}, "
+                f"got {self.shot_class!r}"
+            )
+        if self.pacing_phase and self.pacing_phase not in VALID_PACING_PHASES:
+            errors.append(
+                f"beat {self.beat_id}: pacing_phase must be one of {VALID_PACING_PHASES}, "
+                f"got {self.pacing_phase!r}"
+            )
+        if self.target_duration_sec is not None and float(self.target_duration_sec) <= 0.0:
+            errors.append(
+                f"beat {self.beat_id}: target_duration_sec must be > 0, got {self.target_duration_sec}"
+            )
 
         # Validate silence bounds
         if self.pre_silence_sec < 0.0 or self.pre_silence_sec > SILENCE_MAX_SEC:
@@ -702,10 +985,17 @@ class PilotSpec:
     # V11.5 Character Bible & Master 35mm Color Grade
     character_roster: list[CharacterAnchorSpec] = field(default_factory=list)
     color_grade: str = DEFAULT_COLOR_GRADE
+    style_mode: str = DEFAULT_STYLE_MODE
 
     def validate(self) -> list[str]:
         """Validate entire spec; returns list of error strings (empty = valid)."""
         errors: list[str] = []
+
+        # Style mode check
+        if self.style_mode not in VALID_STYLE_MODES:
+            errors.append(
+                f"style_mode must be one of {VALID_STYLE_MODES}, got {self.style_mode!r}"
+            )
 
         # Engine check
         if self.engine != ENGINE_ID:
@@ -815,7 +1105,7 @@ def _parse_moving_cinema(raw: dict[str, Any] | None) -> MovingCinemaSpec | None:
         chain_pattern=str(raw.get("chain_pattern", "balanced_2beat")),
         clip_duration_range=(float(dr[0]), float(dr[1])) if len(dr) >= 2 else RAPID_TENSION_RANGE,
         seam_mode=bool(raw.get("seam_mode", True)),
-        model=str(raw.get("model", "veo_3_1_lite")),
+        model=str(raw.get("model", "macaron_cookie")),
     )
 
 
@@ -843,6 +1133,9 @@ def _parse_spatial_terrain(raw: dict[str, Any] | None) -> SpatialTerrainSpec | N
         waypoint_step=int(raw.get("waypoint_step") or 0),
         de_modernize=bool(raw.get("de_modernize", True)),
         sovereignty_markers=bool(raw.get("sovereignty_markers", True)),
+        peripheral_vignette_darkness=float(
+            raw.get("peripheral_vignette_darkness", HYBRID_PERIPHERAL_VIGNETTE_DARKNESS)
+        ),
     )
 
 
@@ -859,6 +1152,8 @@ def _parse_forensic_reveal(raw: dict[str, Any] | None) -> ForensicRevealSpec | N
         depth_of_field_blur=float(raw.get("depth_of_field_blur", 12.0)),
         zero_rectangles=bool(raw.get("zero_rectangles", True)),
         zero_left_stripes=bool(raw.get("zero_left_stripes", True)),
+        chronicle_source=str(raw.get("chronicle_source") or ""),
+        text_color_hex=str(raw.get("text_color_hex") or CHRONICLE_TEXT_COLOR_HEX),
     )
 
 
@@ -899,6 +1194,7 @@ def _parse_character_anchor(raw: dict[str, Any]) -> CharacterAnchorSpec:
         aliases=_to_str_list(raw.get("aliases")),
         anchor_image_path=str(raw.get("anchor_image_path") or "").strip(),
         profile_media_ids=pm_dict,
+        voice_dna_lock=str(raw.get("voice_dna_lock") or "").strip(),
     )
 
 
@@ -939,6 +1235,16 @@ def _parse_beat(raw: dict[str, Any]) -> BeatSpec:
         reuse_pilot_clip=str(raw["reuse_pilot_clip"]) if raw.get("reuse_pilot_clip") else None,
         character_ids=char_ids,
         act_palette=str(raw.get("act_palette") or ""),
+        speaker_role=str(raw.get("speaker_role") or DEFAULT_SPEAKER_ROLE),
+        dialogue_source=str(raw.get("dialogue_source") or "").strip(),
+        subtitle_vi=str(raw.get("subtitle_vi") or ""),
+        shot_class=str(raw.get("shot_class") or ""),
+        pacing_phase=str(raw.get("pacing_phase") or ""),
+        target_duration_sec=(
+            float(raw["target_duration_sec"])
+            if raw.get("target_duration_sec") is not None
+            else None
+        ),
     )
 
 
@@ -1012,6 +1318,7 @@ def parse_pilot_spec(data: dict[str, Any]) -> PilotSpec:
         output_mp4_name=str((data.get("output_paths") or {}).get("final_mp4") or ""),
         character_roster=character_roster,
         color_grade=str(data.get("color_grade") or DEFAULT_COLOR_GRADE),
+        style_mode=str(data.get("style_mode") or DEFAULT_STYLE_MODE),
     )
 
 
@@ -1547,6 +1854,8 @@ def build_forensic_reveal_layout(
         "prompt": reveal_spec.prompt,
         "spotlight_mask": reveal_spec.spotlight_mask,
         "depth_of_field_blur_px": reveal_spec.depth_of_field_blur,
+        "chronicle_source": reveal_spec.chronicle_source,
+        "text_color_hex": reveal_spec.text_color_hex or CHRONICLE_TEXT_COLOR_HEX,
         "constraints": {
             "zero_rectangular_boxes": True,
             "zero_left_stripes": True,
@@ -1573,29 +1882,543 @@ def build_forensic_reveal_layout(
             "text_style": "handwritten_serif",
             "parchment_overlay": True,
             "opacity": 0.85,
+            "text_color_hex": reveal_spec.text_color_hex or CHRONICLE_TEXT_COLOR_HEX,
+            "chronicle_source": reveal_spec.chronicle_source,
+            "zero_boxes": True,
         }
 
     return layout
 
 
 # ---------------------------------------------------------------------------
+# Docudrama Multi-Role Audio Filter, POV/Macro & Compress-then-Explode Helpers
+# ---------------------------------------------------------------------------
+def build_speaker_role_audio_filter(speaker_role: str = DEFAULT_SPEAKER_ROLE) -> str:
+    """Return the FFmpeg audio filter chain for a docudrama `speaker_role`."""
+    role = str(speaker_role or DEFAULT_SPEAKER_ROLE).strip()
+    preset = SPEAKER_ROLE_AUDIO_PRESETS.get(role)
+    if preset is None:
+        raise ValueError(
+            f"Unsupported speaker_role {speaker_role!r}; expected one of {VALID_SPEAKER_ROLES}"
+        )
+    return str(preset["filter_chain"])
+
+
+_SILENT_SPEECH_GUARD_RX = re.compile(
+    r"(?:^|[\s,;]+)\b(?:no\s+talking|mouths?\s+closed|zero\s+english\s+speech|zero\s+speech)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def resolve_beat_dialogue_source(
+    beat: BeatSpec,
+    style_mode: str = DEFAULT_STYLE_MODE,
+) -> str:
+    """Resolve the authoritative dialogue source under the Dual-Source Voice Contract.
+
+    - Silence drops -> ``"silence"``
+    - Explicit ``beat.dialogue_source`` -> honored as-is
+    - ``narrator`` role -> ``"omnivoice_narrator"``
+    - Non-narrator docudrama roles -> ``"flow_native"`` across ``pure_ai_film``,
+      ``hybrid_85_15``, and default modes so Colab OmniVoice remains narrator-only.
+    """
+    if beat.is_silence_drop:
+        return "silence"
+    explicit = str(beat.dialogue_source or "").strip()
+    if explicit:
+        return explicit
+    role = str(beat.speaker_role or DEFAULT_SPEAKER_ROLE).strip()
+    if role == "narrator":
+        return "omnivoice_narrator"
+    if style_mode in ("pure_ai_film", "hybrid_85_15"):
+        return "flow_native"
+    return "flow_native"
+
+
+def _extract_beat_base_prompt(beat: BeatSpec) -> str:
+    if beat.moving_cinema and beat.moving_cinema.prompt:
+        return str(beat.moving_cinema.prompt).strip()
+    if beat.macro_parallax_still and beat.macro_parallax_still.prompt:
+        return str(beat.macro_parallax_still.prompt).strip()
+    if beat.spatial_terrain_ops and beat.spatial_terrain_ops.prompt:
+        return str(beat.spatial_terrain_ops.prompt).strip()
+    if beat.forensic_evidence_reveal and beat.forensic_evidence_reveal.prompt:
+        return str(beat.forensic_evidence_reveal.prompt).strip()
+    return ""
+
+
+def _strip_silent_speech_guards(prompt: str) -> str:
+    cleaned = _SILENT_SPEECH_GUARD_RX.sub("", str(prompt or ""))
+    cleaned = re.sub(r"\s*,\s*(?:,\s*)+", ", ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return cleaned.strip(" ,;.")
+
+
+def _lookup_voice_dna_lock(
+    beat: BeatSpec,
+    character_roster: list[CharacterAnchorSpec] | dict[str, CharacterAnchorSpec] | None,
+) -> str:
+    if character_roster:
+        if isinstance(character_roster, dict):
+            roster_map = character_roster
+        else:
+            roster_map = {c.character_id: c for c in character_roster if getattr(c, "character_id", "")}
+        for cid in beat.character_ids or []:
+            anchor = roster_map.get(cid)
+            if anchor and str(anchor.voice_dna_lock or "").strip():
+                return str(anchor.voice_dna_lock).strip()
+    role = str(beat.speaker_role or DEFAULT_SPEAKER_ROLE).strip()
+    return DEFAULT_FLOW_CHARACTER_VOICE_PRESETS.get(
+        role,
+        DEFAULT_FLOW_CHARACTER_VOICE_PRESETS["commander_field"],
+    )
+
+
+def build_flow_character_dialogue_prompt(
+    beat: BeatSpec,
+    character_roster: list[CharacterAnchorSpec] | dict[str, CharacterAnchorSpec] | None = None,
+    *,
+    style_mode: str = DEFAULT_STYLE_MODE,
+) -> dict[str, Any]:
+    """Build the Flow video prompt & audio routing flags for a beat.
+
+    When ``resolve_beat_dialogue_source(...) == "flow_native"``, strips silent-mouth
+    guards, injects the character's Voice-DNA lock + exact spoken line, and marks
+    ``no_talking_prompt_guard=False``, ``keep_veo_audio=True``, ``omit_omnivoice_tts=True``.
+    Otherwise enforces ``"mouth closed, zero speech, no talking"`` and sets
+    ``no_talking_prompt_guard=True``, ``keep_veo_audio=True``,
+    ``omit_omnivoice_tts=(source == "silence")``.
+    """
+    source = resolve_beat_dialogue_source(beat, style_mode=style_mode)
+    base_prompt = _extract_beat_base_prompt(beat)
+
+    if source == "flow_native":
+        voice_dna = _lookup_voice_dna_lock(beat, character_roster)
+        cleaned_base = _strip_silent_speech_guards(base_prompt)
+        spoken_line = str(beat.tts_text or "").strip()
+        dialogue_suffix = (
+            f'Character speaking with Voice-DNA: {voice_dna}; '
+            f'delivering exact line: "{spoken_line}", '
+            f'lips moving in exact natural sync with speech, realistic diegetic outdoor acoustics, zero background music'
+        )
+        final_prompt = f"{cleaned_base}, {dialogue_suffix}." if cleaned_base else f"{dialogue_suffix}."
+        return {
+            "dialogue_source": "flow_native",
+            "prompt": final_prompt,
+            "voice_dna_lock": voice_dna,
+            "no_talking_prompt_guard": False,
+            "keep_veo_audio": True,
+            "omit_omnivoice_tts": True,
+        }
+
+    guard_phrase = "mouth closed, zero speech, no talking"
+    if guard_phrase not in base_prompt.lower():
+        final_prompt = f"{base_prompt.rstrip(' .,;')}, {guard_phrase}." if base_prompt else f"{guard_phrase}."
+    else:
+        final_prompt = base_prompt
+
+    return {
+        "dialogue_source": source,
+        "prompt": final_prompt,
+        "voice_dna_lock": "",
+        "no_talking_prompt_guard": True,
+        "keep_veo_audio": True,
+        "omit_omnivoice_tts": (source == "silence"),
+    }
+
+
+def infer_beat_shot_class(beat: BeatSpec) -> str:
+    """Infer cinematography shot class when `beat.shot_class` is not explicitly set."""
+    if beat.shot_class:
+        return beat.shot_class
+    if beat.visual_mode == VisualMode.SPATIAL_TERRAIN_OPS.value:
+        return "tactical_map"
+    if beat.visual_mode == VisualMode.FORENSIC_EVIDENCE_REVEAL.value:
+        return "chronicle_spotlight"
+
+    parts = [beat.visual_submode, beat.camera_move, beat.segment]
+    if beat.moving_cinema and beat.moving_cinema.prompt:
+        parts.append(beat.moving_cinema.prompt)
+    if beat.macro_parallax_still and beat.macro_parallax_still.prompt:
+        parts.append(beat.macro_parallax_still.prompt)
+    blob = " ".join(p for p in parts if p).lower()
+
+    if any(k in blob for k in ("1st_person_pov", "first-person pov", "first person pov", "1st-person pov", "pov ", "pov,")):
+        return "1st_person_pov"
+    if any(k in blob for k in ("macro_prop", "macro prop", "macro close-up", "hands ", "grip ", "cinnabar seal", "ironwood stake", "fuse ")):
+        return "macro_prop"
+    if any(k in blob for k in ("frame_within_frame", "frame-within-frame", "looking through", "reed bank", "bamboo slit", "embrasure", "cave mouth", "archway", "doorframe")):
+        return "frame_within_frame"
+    if any(k in blob for k in ("over_the_shoulder", "over-the-shoulder", "ots ")):
+        return "over_the_shoulder"
+    if any(k in blob for k in ("high_angle_drone", "aerial", "crane", "bird's-eye", "overhead")):
+        return "high_angle_drone"
+    if any(k in blob for k in ("council_blocking", "war council", "command table")):
+        return "council_blocking"
+    return "wide_establishing"
+
+
+def validate_pov_macro_cinematography(spec: PilotSpec) -> list[str]:
+    """Enforce POV & Macro Cinematography Gate on `pure_ai_film` and `hybrid_85_15` specs."""
+    errors: list[str] = []
+    all_beats = spec.all_beats()
+    for b in all_beats:
+        if b.shot_class and b.shot_class not in VALID_SHOT_CLASSES:
+            errors.append(
+                f"beat {b.beat_id}: invalid shot_class {b.shot_class!r}; expected one of {VALID_SHOT_CLASSES}"
+            )
+
+    if spec.style_mode not in ("pure_ai_film", "hybrid_85_15"):
+        return errors
+
+    cinema_beats = [
+        b
+        for b in all_beats
+        if b.visual_mode in (VisualMode.MOVING_CINEMA.value, VisualMode.MACRO_PARALLAX_STILL.value)
+        and not b.is_silence_drop
+    ]
+    if not cinema_beats:
+        return errors
+
+    resolved_classes = [infer_beat_shot_class(b) for b in cinema_beats]
+    counts: dict[str, int] = {}
+    for sc in resolved_classes:
+        counts[sc] = counts.get(sc, 0) + 1
+
+    if len(cinema_beats) >= 3:
+        for req_cls in POV_MACRO_CORE_SHOT_CLASSES:
+            if counts.get(req_cls, 0) < 1:
+                errors.append(
+                    f"POV & Macro Cinematography Gate ({spec.style_mode}): missing required shot_class "
+                    f"{req_cls!r} across {len(cinema_beats)} cinema beats"
+                )
+
+    if len(cinema_beats) >= 10:
+        pov_share = counts.get("1st_person_pov", 0) / float(len(cinema_beats))
+        macro_share = counts.get("macro_prop", 0) / float(len(cinema_beats))
+        if pov_share < 0.18:
+            errors.append(
+                f"POV & Macro Cinematography Gate ({spec.style_mode}): 1st_person_pov share "
+                f"{pov_share:.1%} < 18% minimum ({counts.get('1st_person_pov', 0)}/{len(cinema_beats)})"
+            )
+        if macro_share < 0.15:
+            errors.append(
+                f"POV & Macro Cinematography Gate ({spec.style_mode}): macro_prop share "
+                f"{macro_share:.1%} < 15% minimum ({counts.get('macro_prop', 0)}/{len(cinema_beats)})"
+            )
+
+    if len(cinema_beats) >= 5:
+        streak = 1
+        for i in range(1, len(resolved_classes)):
+            if resolved_classes[i] == resolved_classes[i - 1]:
+                streak += 1
+                if streak > 3:
+                    errors.append(
+                        f"POV & Macro Cinematography Gate ({spec.style_mode}): 4+ consecutive "
+                        f"{resolved_classes[i]!r} shots at cinema index {i - streak + 1}..{i}"
+                    )
+            else:
+                streak = 1
+
+    return errors
+
+
+def _resolve_beat_pacing_phase(beat: BeatSpec) -> str:
+    if beat.pacing_phase:
+        return beat.pacing_phase
+    if beat.is_silence_drop:
+        return "silence_drop"
+    seg_l = (beat.segment or "").lower()
+    if "cold_open" in seg_l:
+        return "cold_open"
+    if any(k in seg_l for k in ("compress", "setup", "tension_hold", "waiting")):
+        return "compression"
+    if any(k in seg_l for k in ("climax", "explode", "ambush_burst", "attack")):
+        return "climax_explode"
+    if any(k in seg_l for k in ("resolution", "verdict", "epilogue", "close")):
+        return "resolution"
+    return ""
+
+
+def _estimate_beat_duration_for_pacing(
+    beat: BeatSpec,
+    beat_durations: dict[str, float] | None = None,
+) -> float | None:
+    if beat_durations and beat.beat_id in beat_durations:
+        return float(beat_durations[beat.beat_id])
+    if beat.target_duration_sec is not None:
+        return float(beat.target_duration_sec)
+    if beat.moving_cinema and beat.moving_cinema.clip_duration_range:
+        lo, hi = beat.moving_cinema.clip_duration_range
+        if (float(lo), float(hi)) != RAPID_TENSION_RANGE:
+            return round(0.5 * (float(lo) + float(hi)), 3)
+    return None
+
+
+def plan_compress_then_explode_pacing(
+    spec_or_beats: PilotSpec | list[BeatSpec],
+    *,
+    beat_durations: dict[str, float] | None = None,
+    compression_range: tuple[float, float] = COMPRESSION_CUT_RANGE_SEC,
+    explode_range: tuple[float, float] = CLIMAX_EXPLODE_CUT_RANGE_SEC,
+) -> dict[str, Any]:
+    """Plan and analyze Compress-then-Explode pacing (7.0-9.0s compression -> 3.5-4.6s climax)."""
+    beats = spec_or_beats.all_beats() if isinstance(spec_or_beats, PilotSpec) else list(spec_or_beats)
+    comp_mid = round(0.5 * (compression_range[0] + compression_range[1]), 3)
+    exp_mid = round(0.5 * (explode_range[0] + explode_range[1]), 3)
+
+    plan_rows: list[dict[str, Any]] = []
+    comp_durs: list[float] = []
+    exp_durs: list[float] = []
+
+    for idx, b in enumerate(beats):
+        phase = _resolve_beat_pacing_phase(b)
+        est_dur = _estimate_beat_duration_for_pacing(b, beat_durations)
+        if est_dur is None:
+            if phase == "compression":
+                est_dur = comp_mid
+            elif phase == "climax_explode":
+                est_dur = exp_mid
+            elif phase == "silence_drop":
+                est_dur = max(0.85, (b.pre_silence_sec or 0.0) + (b.post_sfx_hold_sec or 0.0))
+            else:
+                est_dur = 5.0
+
+        if phase == "compression":
+            comp_durs.append(est_dur)
+        elif phase == "climax_explode":
+            exp_durs.append(est_dur)
+
+        omni_tier = 4 if est_dur <= 4.0 else (6 if est_dur <= 5.8 else (8 if est_dur <= 7.8 else 10))
+        plan_rows.append({
+            "index": idx,
+            "beat_id": b.beat_id,
+            "pacing_phase": phase or "standard",
+            "duration_sec": round(est_dur, 3),
+            "omni_duration_seconds": omni_tier,
+        })
+
+    comp_avg = round(sum(comp_durs) / len(comp_durs), 3) if comp_durs else 0.0
+    exp_avg = round(sum(exp_durs) / len(exp_durs), 3) if exp_durs else 0.0
+    ratio = round(comp_avg / exp_avg, 3) if (comp_avg > 0.0 and exp_avg > 0.0) else 0.0
+
+    return {
+        "compression_range_sec": list(compression_range),
+        "explode_range_sec": list(explode_range),
+        "compression_count": len(comp_durs),
+        "climax_explode_count": len(exp_durs),
+        "compression_avg_sec": comp_avg,
+        "climax_avg_sec": exp_avg,
+        "compression_to_explode_ratio": ratio,
+        "has_compress_explode_contrast": bool(comp_durs and exp_durs and ratio >= 1.35),
+        "beats": plan_rows,
+    }
+
+
+def validate_compress_then_explode_pacing(
+    spec: PilotSpec,
+    beat_durations: dict[str, float] | None = None,
+) -> list[str]:
+    """Validate Compress-then-Explode pacing bands (7.0-9.0s tension hold -> 3.5-4.6s climax)."""
+    errors: list[str] = []
+    all_beats = spec.all_beats()
+    comp_indices: list[int] = []
+    exp_indices: list[int] = []
+    comp_durs: list[float] = []
+    exp_durs: list[float] = []
+
+    for idx, b in enumerate(all_beats):
+        phase = _resolve_beat_pacing_phase(b)
+        if phase not in ("compression", "climax_explode"):
+            continue
+        dur = _estimate_beat_duration_for_pacing(b, beat_durations)
+        if phase == "compression":
+            comp_indices.append(idx)
+            if dur is not None:
+                comp_durs.append(dur)
+                if dur < COMPRESSION_CUT_RANGE_SEC[0] or dur > COMPRESSION_CUT_RANGE_SEC[1]:
+                    errors.append(
+                        f"beat {b.beat_id}: compression pacing duration {dur:.2f}s outside "
+                        f"[{COMPRESSION_CUT_RANGE_SEC[0]}, {COMPRESSION_CUT_RANGE_SEC[1]}]s"
+                    )
+        else:
+            exp_indices.append(idx)
+            if dur is not None:
+                exp_durs.append(dur)
+                if dur < CLIMAX_EXPLODE_CUT_RANGE_SEC[0] or dur > CLIMAX_EXPLODE_CUT_RANGE_SEC[1]:
+                    errors.append(
+                        f"beat {b.beat_id}: climax_explode pacing duration {dur:.2f}s outside "
+                        f"[{CLIMAX_EXPLODE_CUT_RANGE_SEC[0]}, {CLIMAX_EXPLODE_CUT_RANGE_SEC[1]}]s"
+                    )
+
+    if comp_indices and exp_indices:
+        if min(exp_indices) < min(comp_indices):
+            errors.append(
+                "Compress-then-Explode Pacing violation: climax_explode beats appear before compression beats"
+            )
+        if comp_durs and exp_durs:
+            c_avg = sum(comp_durs) / len(comp_durs)
+            e_avg = sum(exp_durs) / len(exp_durs)
+            if e_avg <= 0 or (c_avg / e_avg) < 1.35:
+                errors.append(
+                    f"Compress-then-Explode Pacing contrast too flat ({c_avg:.2f}s vs {e_avg:.2f}s; "
+                    f"expected >= 1.35x compression-to-climax contrast)"
+                )
+
+    return errors
+
+
+def validate_sparkle_cleanup_contract(
+    spec: PilotSpec,
+    *,
+    mp4_overscan: float | None = None,
+    png_overscan: float | None = None,
+) -> list[str]:
+    """Enforce Flow bottom-right sparkle cleanup (`delogo` + `overscan` + `W-w-36:H-h-36`)."""
+    errors: list[str] = []
+    rules = ANTI_AI_QA_RULES["flow_sparkle_cleanup"]
+    if rules["require_delogo"] and not spec.delogo:
+        errors.append("flow_sparkle_cleanup violation: spec.delogo must be True")
+    if spec.watermark_position != rules["watermark_pos"]:
+        errors.append(
+            f"flow_sparkle_cleanup violation: watermark_position must be {rules['watermark_pos']!r}"
+        )
+    if mp4_overscan is not None and float(mp4_overscan) < float(rules["min_mp4_overscan"]):
+        errors.append(
+            f"flow_sparkle_cleanup violation: mp4_overscan {mp4_overscan:.3f} < "
+            f"{rules['min_mp4_overscan']} minimum"
+        )
+    if png_overscan is not None and float(png_overscan) < float(rules["min_png_overscan"]):
+        errors.append(
+            f"flow_sparkle_cleanup violation: png_overscan {png_overscan:.3f} < "
+            f"{rules['min_png_overscan']} minimum"
+        )
+    return errors
+
+
+# ---------------------------------------------------------------------------
 # Visual Mode Distribution Validator
 # ---------------------------------------------------------------------------
-def validate_visual_choreography(spec: PilotSpec) -> list[str]:
-    """Validate that the 4-mode visual choreography breaks monotony.
-
-    Rules:
-    - No more than 3 consecutive beats of the same visual mode.
-    - At least 2 different visual modes must be used.
-    - moving_cinema must not exceed 70% of total beats.
-    - At least 1 silence_drop beat for acoustic breathing.
-    """
+def _validate_pure_ai_film_choreography(spec: PilotSpec, all_beats: list[BeatSpec]) -> list[str]:
     errors: list[str] = []
+    forbidden = {
+        VisualMode.SPATIAL_TERRAIN_OPS.value,
+        VisualMode.FORENSIC_EVIDENCE_REVEAL.value,
+    }
+    for b in all_beats:
+        if b.visual_mode in forbidden:
+            errors.append(
+                f"pure_ai_film forbids non-diegetic visual_mode={b.visual_mode!r} on beat {b.beat_id} "
+                f"(use moving_cinema or macro_parallax_still only)"
+            )
+    errors.extend(validate_pov_macro_cinematography(spec))
+    errors.extend(validate_compress_then_explode_pacing(spec))
+    return errors
+
+
+def _validate_hybrid_85_15_choreography(spec: PilotSpec, all_beats: list[BeatSpec]) -> list[str]:
+    errors: list[str] = []
+    n = len(all_beats)
+    cinema_modes = {VisualMode.MOVING_CINEMA.value, VisualMode.MACRO_PARALLAX_STILL.value}
+    strategic_modes = {VisualMode.SPATIAL_TERRAIN_OPS.value, VisualMode.FORENSIC_EVIDENCE_REVEAL.value}
+
+    cinema_beats = [b for b in all_beats if b.visual_mode in cinema_modes]
+    spatial_beats = [b for b in all_beats if b.visual_mode == VisualMode.SPATIAL_TERRAIN_OPS.value]
+    forensic_beats = [b for b in all_beats if b.visual_mode == VisualMode.FORENSIC_EVIDENCE_REVEAL.value]
+    strategic_beats = [b for b in all_beats if b.visual_mode in strategic_modes]
+
+    is_full_episode = n >= 30
+    min_strategic = 3 if is_full_episode else 2
+    if len(strategic_beats) < min_strategic:
+        errors.append(
+            f"hybrid_85_15 requires >= {min_strategic} strategic clarity beats "
+            f"(spatial_terrain_ops / forensic_evidence_reveal), got {len(strategic_beats)}"
+        )
+    if not spatial_beats:
+        errors.append(
+            "hybrid_85_15 requires at least 1 spatial_terrain_ops WGS84 shaded-relief war-map beat"
+        )
+    if not forensic_beats:
+        errors.append(
+            "hybrid_85_15 requires at least 1 forensic_evidence_reveal Zero-Box chronicle beat"
+        )
+
+    # Evaluate share by explicit target_duration_sec if supplied across all beats, else by beat count
+    all_have_dur = all(b.target_duration_sec is not None and b.target_duration_sec > 0 for b in all_beats)
+    if all_have_dur:
+        total_w = sum(float(b.target_duration_sec or 0.0) for b in all_beats)
+        cinema_w = sum(float(b.target_duration_sec or 0.0) for b in cinema_beats)
+        strategic_w = sum(float(b.target_duration_sec or 0.0) for b in strategic_beats)
+        cinema_share = cinema_w / max(1e-6, total_w)
+        strategic_share = strategic_w / max(1e-6, total_w)
+        min_cinema, max_cinema = HYBRID_CINEMA_SHARE_RANGE
+        min_strat, max_strat = HYBRID_STRATEGIC_SHARE_RANGE
+    else:
+        cinema_share = len(cinema_beats) / float(n)
+        strategic_share = len(strategic_beats) / float(n)
+        # Allow tiny discrete rounding on short pilots (<20 beats, e.g. 11/14=78.6% & 3/14=21.4%)
+        min_cinema, max_cinema = (0.75, 0.88) if n < 20 else HYBRID_CINEMA_SHARE_RANGE
+        min_strat, max_strat = (0.12, 0.25) if n < 20 else HYBRID_STRATEGIC_SHARE_RANGE
+
+    if cinema_share < min_cinema or cinema_share > max_cinema:
+        errors.append(
+            f"hybrid_85_15 docudrama cinema share {cinema_share:.1%} outside "
+            f"[{min_cinema:.0%}, {max_cinema:.0%}] target range"
+        )
+    if strategic_share < min_strat or strategic_share > max_strat:
+        errors.append(
+            f"hybrid_85_15 strategic clarity share {strategic_share:.1%} outside "
+            f"[{min_strat:.0%}, {max_strat:.0%}] target range"
+        )
+
+    if spec.transitions.map_entry != TransitionType.MAP_CAMERA_ZOOM_MATCH.value:
+        errors.append(
+            f"hybrid_85_15 requires transitions.map_entry='map_camera_zoom_match' (0.55s), "
+            f"got {spec.transitions.map_entry!r}"
+        )
+
+    # Spatial terrain max consecutive hold (never pure map >14s)
+    spatial_streak_sec = 0.0
+    for beat in all_beats:
+        if beat.visual_mode == VisualMode.SPATIAL_TERRAIN_OPS.value:
+            beat_dur = float(
+                beat.target_duration_sec
+                if beat.target_duration_sec is not None
+                else ((beat.pre_silence_sec or 0.0) + (beat.post_sfx_hold_sec or 0.0) + 3.0)
+            )
+            spatial_streak_sec += beat_dur
+            if spatial_streak_sec > SPATIAL_TERRAIN_MAX_CONSECUTIVE_SEC:
+                errors.append(
+                    f"spatial_terrain_ops consecutive hold ~{spatial_streak_sec:.1f}s "
+                    f"exceeds {SPATIAL_TERRAIN_MAX_CONSECUTIVE_SEC}s max"
+                )
+                break
+        else:
+            spatial_streak_sec = 0.0
+
+    errors.extend(validate_pov_macro_cinematography(spec))
+    errors.extend(validate_compress_then_explode_pacing(spec))
+    return errors
+
+
+def validate_visual_choreography(spec: PilotSpec) -> list[str]:
+    """Validate visual choreography according to `spec.style_mode`.
+
+    - `v11_5_reborn` (default): 4-mode balance (`<=70%`/`<=78%` moving_cinema, max 3/5 streak).
+    - `pure_ai_film`: 100% diegetic live-action cinema + POV/Macro & Compress-then-Explode gates.
+    - `hybrid_85_15`: 80-88% docudrama cinema + 12-20% strategic WGS84 map & Zero-Box chronicle.
+    """
     all_beats = spec.all_beats()
     n = len(all_beats)
     if n == 0:
         return ["No beats found"]
 
+    if spec.style_mode == "pure_ai_film":
+        return _validate_pure_ai_film_choreography(spec, all_beats)
+    if spec.style_mode == "hybrid_85_15":
+        return _validate_hybrid_85_15_choreography(spec, all_beats)
+
+    errors: list[str] = []
     channels = [b.effective_visual_channel() for b in all_beats]
     dist: dict[str, int] = {}
     for ch_name in channels:
@@ -2472,18 +3295,35 @@ def _has_unnegated_term(text: str, term: str) -> bool:
     return False
 
 
+def _has_unnegated_regex(text: str, pattern: str, *, ignore_case: bool = True) -> bool:
+    """Return True if regex `pattern` matches in `text` without a preceding negation cue."""
+    if not text or not pattern:
+        return False
+    flags = re.IGNORECASE if ignore_case else 0
+    low = text.lower()
+    for m in re.finditer(pattern, text, flags=flags):
+        window = low[max(0, m.start() - 32) : m.start()]
+        if re.search(r"\b(?:no|zero|without|never|avoid|ban(?:ned)?|free\s+of|not)\b[^.,;]{0,20}$", window):
+            continue
+        return True
+    return False
+
+
 def validate_beat_anti_ai_contract(
     beat: BeatSpec | dict[str, Any],
     *,
     character_roster: list[CharacterAnchorSpec] | dict[str, CharacterAnchorSpec] | None = None,
     historical_era_year: int | None = None,
 ) -> list[str]:
-    """Validate a beat against V11.5 Anti-AI visual, historical flag, physics, and character locks."""
+    """Validate a beat against V11.5/V12 Anti-AI visual, flag, HUD/timestamp, military era, physics, and character locks."""
     if isinstance(beat, BeatSpec):
         beat_id = beat.beat_id
         visual_mode = beat.visual_mode
         tts_text = beat.tts_text
         char_ids = list(beat.character_ids)
+        speaker_role = beat.speaker_role
+        subtitle_vi = beat.subtitle_vi
+        is_silence_drop = beat.is_silence_drop
         prompts: list[str] = []
         if beat.moving_cinema and beat.moving_cinema.prompt:
             prompts.append(beat.moving_cinema.prompt)
@@ -2497,6 +3337,9 @@ def validate_beat_anti_ai_contract(
         beat_id = str(beat.get("beat_id") or "")
         visual_mode = str(beat.get("visual_mode") or "moving_cinema")
         tts_text = str(beat.get("tts_text") or "")
+        speaker_role = str(beat.get("speaker_role") or DEFAULT_SPEAKER_ROLE)
+        subtitle_vi = str(beat.get("subtitle_vi") or "")
+        is_silence_drop = bool(beat.get("is_silence_drop", False))
         mc_raw = beat.get("moving_cinema") or {}
         raw_cids = beat.get("character_ids")
         if raw_cids is None and isinstance(mc_raw, dict):
@@ -2521,6 +3364,41 @@ def validate_beat_anti_ai_contract(
                     f"beat {beat_id}: historical_flag_anachronism detected ({term!r}) — "
                     f"use {ANTI_AI_QA_RULES['historical_flag_anachronisms']['required_replacement']}"
                 )
+
+    # 1b) AI corner camera timestamp & camcorder HUD hallucinations (MAR 1979, REC, camcorder HUD)
+    hud_rules = ANTI_AI_QA_RULES["camera_hud_timestamp_hallucinations"]
+    for term in hud_rules["banned_terms"]:
+        if _has_unnegated_term(combined_prompt, term):
+            violations.append(
+                f"beat {beat_id}: camera_hud_timestamp_hallucination detected ({term!r})"
+            )
+    for rx in hud_rules["banned_regexes"]:
+        ignore_case = rx != r"(?<![A-Z0-9])REC(?![A-Z0-9])"
+        if _has_unnegated_regex(combined_prompt, rx, ignore_case=ignore_case):
+            violations.append(
+                f"beat {beat_id}: camera_hud_timestamp_hallucination detected (pattern={rx!r})"
+            )
+
+    # 1c) Modern military aircraft/ships/vehicles in ancient or pre-1990 eras
+    mil_rules = ANTI_AI_QA_RULES["modern_military_anachronisms"]
+    if historical_era_year is None or historical_era_year < 1900:
+        for term in mil_rules["pre_1900_banned_terms"]:
+            if _has_unnegated_term(combined_prompt, term):
+                violations.append(
+                    f"beat {beat_id}: modern_military_anachronism detected ({term!r}) in ancient/pre-1900 era"
+                )
+    elif historical_era_year < 1990:
+        for term in mil_rules["pre_1990_banned_terms"]:
+            if _has_unnegated_term(combined_prompt, term):
+                violations.append(
+                    f"beat {beat_id}: modern_military_anachronism detected ({term!r}) in pre-1990 era"
+                )
+
+    # 1d) Enemy subtitled translation contract
+    if speaker_role == "enemy_subtitled" and not is_silence_drop and not subtitle_vi.strip():
+        violations.append(
+            f"beat {beat_id}: speaker_role='enemy_subtitled' missing bottom-center Vietnamese subtitle_vi"
+        )
 
     # 2) Plastic / waxy CGI / clone-crowd / tilt-shift / neon bans
     for term in ANTI_AI_QA_RULES["anti_plastic_cgi_bans"]["banned_terms"]:
@@ -2840,9 +3718,13 @@ def _encode_single_segment(seg: dict, seg_out: Path, shm_tmp: Path) -> None:
         cw_prefix = f"trim=start={cw_start:.4f}:end={cw_end:.4f},setpts=PTS-STARTPTS," if use_cw_trim else ""
 
         d_seg = f"{delogo_filter}," if (use_delogo and seg.get("is_flow_clip")) else ""
+        if seg.get("is_flow_clip"):
+            ow, oh = int(round(w * 1.12)), int(round(h * 1.12))
+            scale_crop_vf = f"scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:0:0"
+        else:
+            scale_crop_vf = f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}"
         post_vf = (
-            f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={w}:{h},setsar=1,{d_seg}"
+            f"{scale_crop_vf},setsar=1,{d_seg}"
             f"eq=contrast=1.04:saturation=1.03,unsharp=3:3:0.30:3:3:0.15,"
             f"fps={fps},settb=1/{fps},trim=end_frame={enc_f},setpts=PTS-STARTPTS,format=yuv420p"
         )
@@ -3158,6 +4040,7 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
                 "waypoint_step": st.waypoint_step,
                 "de_modernize": st.de_modernize,
                 "sovereignty_markers": st.sovereignty_markers,
+                "peripheral_vignette_darkness": st.peripheral_vignette_darkness,
             }
         if b.forensic_evidence_reveal:
             fr = b.forensic_evidence_reveal
@@ -3170,6 +4053,8 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
                 "depth_of_field_blur": fr.depth_of_field_blur,
                 "zero_rectangles": fr.zero_rectangles,
                 "zero_left_stripes": fr.zero_left_stripes,
+                "chronicle_source": fr.chronicle_source,
+                "text_color_hex": fr.text_color_hex,
             }
         if b.macro_parallax_still:
             mp = b.macro_parallax_still
@@ -3184,6 +4069,18 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
             d["character_ids"] = list(b.character_ids)
         if b.act_palette:
             d["act_palette"] = b.act_palette
+        if b.speaker_role != DEFAULT_SPEAKER_ROLE:
+            d["speaker_role"] = b.speaker_role
+        if b.dialogue_source:
+            d["dialogue_source"] = b.dialogue_source
+        if b.subtitle_vi:
+            d["subtitle_vi"] = b.subtitle_vi
+        if b.shot_class:
+            d["shot_class"] = b.shot_class
+        if b.pacing_phase:
+            d["pacing_phase"] = b.pacing_phase
+        if b.target_duration_sec is not None:
+            d["target_duration_sec"] = b.target_duration_sec
         if b.hud_callout:
             d["hud_callout"] = dict(b.hud_callout)
         if b.reuse_pilot_clip:
@@ -3200,6 +4097,7 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
         "fps": spec.fps,
         "target_duration_sec": list(spec.target_duration_range),
         "color_grade": spec.color_grade,
+        "style_mode": spec.style_mode,
         "audio": {
             "sample_rate": spec.sample_rate,
             "channels": spec.audio_channels,
@@ -3242,8 +4140,9 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
         },
     }
     if spec.character_roster:
-        out_dict["character_roster"] = [
-            {
+        roster_out: list[dict[str, Any]] = []
+        for c in spec.character_roster:
+            cd: dict[str, Any] = {
                 "character_id": c.character_id,
                 "name_vi": c.name_vi,
                 "faction": c.faction,
@@ -3257,8 +4156,10 @@ def export_pilot_spec_json(spec: PilotSpec) -> dict[str, Any]:
                 "anchor_image_path": c.anchor_image_path,
                 "profile_media_ids": dict(c.profile_media_ids),
             }
-            for c in spec.character_roster
-        ]
+            if c.voice_dna_lock:
+                cd["voice_dna_lock"] = c.voice_dna_lock
+            roster_out.append(cd)
+        out_dict["character_roster"] = roster_out
     if spec.output_mp4_name:
         out_dict["output_paths"] = {"final_mp4": spec.output_mp4_name}
     return out_dict
