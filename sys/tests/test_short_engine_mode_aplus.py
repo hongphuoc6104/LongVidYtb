@@ -96,6 +96,7 @@ def test_resolve_short_format_profile_and_duration_bounds() -> None:
         "viral_fast_loop_short": (52.0, 75.0),
         "serialized_detail_short": (90.0, 175.0),
         "short_9x16": (44.0, 62.0),
+        "v7_model_twin_short": (64.0, 115.0),
     }
 
     spec15, _ = _make_mode_spec_and_timings(15, 62.0)

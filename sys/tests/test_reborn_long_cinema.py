@@ -1796,7 +1796,10 @@ class TestParallelMultiColabStage3:
         spec = _make_pilot_spec()
 
         # --- Case A: acc-1 fails transiently, spare acc-4 takes over, ALL 4 accounts torn down ---
+        import time
+
         lock_a = threading.Lock()
+        start_barrier = threading.Barrier(3, timeout=5.0)
         stopped_a: list[str] = []
         pm_stops_a: list[list[str]] = []
 
@@ -1810,11 +1813,16 @@ class TestParallelMultiColabStage3:
                 return None
 
             def start(self):
+                if self.account in ("acc-1", "acc-2", "acc-3"):
+                    start_barrier.wait()
                 if self.account == "acc-1":
                     raise RuntimeError("transient T4 disconnect")
 
             def exec(self, code: str, timeout: int = 60) -> str:
-                return "REBORN_CHUNK_COMPLETE_SUCCESS" if "run_reborn_chunk_nvenc.py" in code else "ok"
+                if "run_reborn_chunk_nvenc.py" in code:
+                    time.sleep(0.05)
+                    return "REBORN_CHUNK_COMPLETE_SUCCESS"
+                return "ok"
 
             def call(self, action: str, *args, timeout: int = 60) -> str:
                 if action == "download":
@@ -2405,3 +2413,664 @@ class TestV115AntiAICinemaEngine:
             payload = json.loads(val_res.stdout)
             assert payload["status"] == "VALID"
             assert payload["color_grade"] == "kodak_2383_anti_ai"
+
+
+# ===========================================================================
+# TEST: Dual Style Modes (pure_ai_film & hybrid_85_15), Multi-Role Audio,
+#       POV/Macro Gate, Compress-then-Explode Pacing & Expanded Anti-AI
+# ===========================================================================
+class TestDualStyleModesAndDocudramaV12:
+    """Tests for Phương án 1 (pure_ai_film) and Phương án 2 (hybrid_85_15)."""
+
+    def _make_cinema_beat(
+        self,
+        beat_id: str,
+        *,
+        shot_class: str = "wide_establishing",
+        speaker_role: str = "narrator",
+        subtitle_vi: str = "",
+        pacing_phase: str = "",
+        target_duration_sec: float | None = None,
+        prompt: str = "16:9 35mm Kodak Vision3 ancient river battle, plain hemp pennants, no text",
+    ) -> BeatSpec:
+        return BeatSpec(
+            beat_id=beat_id,
+            visual_mode=VisualMode.MOVING_CINEMA.value,
+            tts_text="Ngô Quyền chỉ huy trận địa sông Bạch Đằng." if not subtitle_vi else "Truy kích thuyền nhỏ Giao Châu!",
+            speaker_role=speaker_role,
+            subtitle_vi=subtitle_vi,
+            shot_class=shot_class,
+            pacing_phase=pacing_phase,
+            target_duration_sec=target_duration_sec,
+            moving_cinema=MovingCinemaSpec(
+                prompt=prompt,
+                model="veo_3_1_lite",
+                clip_duration_range=(7.0, 9.0) if pacing_phase == "compression" else (3.5, 4.6) if pacing_phase == "climax_explode" else (4.0, 5.5),
+            ),
+        )
+
+    def _build_14beat_pure_ai_spec(self) -> PilotSpec:
+        # 14 moving_cinema beats rotating 1st_person_pov (>=18%), macro_prop (>=15%), frame_within_frame, etc.
+        layout = [
+            ("b01", "1st_person_pov", "scout_messenger", "", "cold_open", 4.5),
+            ("b02", "over_the_shoulder", "commander_field", "", "cold_open", 5.0),
+            ("b03", "wide_establishing", "narrator", "", "cold_open", 5.0),
+            ("b04", "macro_prop", "narrator", "", "compression", 8.0),
+            ("b05", "1st_person_pov", "narrator", "", "compression", 8.2),
+            ("b06", "frame_within_frame", "enemy_subtitled", "Đuổi theo! Đập tan bọn thuyền nhỏ Giao Châu!", "compression", 7.8),
+            ("b07", "council_blocking", "narrator", "", "compression", 7.5),
+            ("b08", "high_angle_drone", "narrator", "", "compression", 8.5),
+            ("b09", "macro_prop", "narrator", "", "climax_explode", 4.0),
+            ("b10", "1st_person_pov", "commander_field", "", "climax_explode", 4.2),
+            ("b11", "frame_within_frame", "narrator", "", "climax_explode", 3.8),
+            ("b12", "macro_prop", "narrator", "", "climax_explode", 4.4),
+            ("b13", "high_angle_drone", "narrator", "", "resolution", 5.2),
+            ("b14", "wide_establishing", "narrator", "", "resolution", 5.5),
+        ]
+        beats = [
+            self._make_cinema_beat(
+                bid,
+                shot_class=sc,
+                speaker_role=sr,
+                subtitle_vi=sub,
+                pacing_phase=pp,
+                target_duration_sec=dur,
+            )
+            for bid, sc, sr, sub, pp, dur in layout
+        ]
+        return PilotSpec(
+            job_id="test_pa1_pure_ai_938",
+            style_mode="pure_ai_film",
+            chapters=[ChapterSpec(chapter_idx=1, chapter_title="ĐẠI CHIẾN BẠCH ĐẰNG", beats=beats)],
+        )
+
+    def _build_14beat_hybrid_spec(self) -> PilotSpec:
+        # 11 moving_cinema (~82% runtime) + 2 spatial_terrain_ops + 1 forensic_evidence_reveal (~18% runtime)
+        spec = self._build_14beat_pure_ai_spec()
+        spec.job_id = "test_pa2_hybrid_85_15_938"
+        spec.style_mode = "hybrid_85_15"
+        beats = spec.chapters[0].beats
+        beats[6] = BeatSpec(
+            beat_id="b07",
+            visual_mode=VisualMode.SPATIAL_TERRAIN_OPS.value,
+            tts_text="Cửa sông Bạch Đằng hẹp, thủy triều lên xuống mạnh.",
+            target_duration_sec=4.8,
+            spatial_terrain_ops=SpatialTerrainSpec(
+                region_key="east_asia_vietnam",
+                preset="bach_dang_938_ngo_quyen",
+                peripheral_vignette_darkness=0.75,
+            ),
+        )
+        beats[7] = BeatSpec(
+            beat_id="b08",
+            visual_mode=VisualMode.SPATIAL_TERRAIN_OPS.value,
+            tts_text="Thế trận bãi cọc gỗ lim bịt kín lòng sông khi triều rút.",
+            target_duration_sec=4.8,
+            spatial_terrain_ops=SpatialTerrainSpec(
+                region_key="east_asia_vietnam",
+                preset="tide_ebbing",
+                peripheral_vignette_darkness=0.75,
+            ),
+        )
+        beats[12] = BeatSpec(
+            beat_id="b13",
+            visual_mode=VisualMode.FORENSIC_EVIDENCE_REVEAL.value,
+            tts_text="Đại Việt Sử Ký Toàn Thư chép: quân Nam Hán đại bại.",
+            target_duration_sec=4.6,
+            forensic_evidence_reveal=ForensicRevealSpec(
+                layout="primary_chronicle",
+                headline_text="Quân Nam Hán chết quá nửa, Hoằng Tháo tử trận.",
+                chronicle_source="Đại Việt Sử Ký Toàn Thư",
+                text_color_hex="#FFF5D6",
+                zero_rectangles=True,
+                zero_left_stripes=True,
+            ),
+        )
+        return spec
+
+    def test_style_mode_constants_and_backward_compatibility(self) -> None:
+        from fx_warehouse.reborn_long_cinema import DEFAULT_STYLE_MODE, VALID_STYLE_MODES
+
+        assert VALID_STYLE_MODES == ("v11_5_reborn", "pure_ai_film", "hybrid_85_15")
+        assert DEFAULT_STYLE_MODE == "v11_5_reborn"
+        legacy = _make_pilot_spec()
+        assert legacy.style_mode == "v11_5_reborn"
+        assert legacy.validate() == []
+        assert validate_visual_choreography(legacy) == []
+
+        bad = _make_pilot_spec()
+        bad.style_mode = "tiktok_slideshow"
+        assert any("style_mode" in e for e in bad.validate())
+
+    def test_pure_ai_film_allows_100pct_diegetic_and_forbids_maps_or_forensic(self) -> None:
+        spec = self._build_14beat_pure_ai_spec()
+        assert spec.validate() == []
+        assert validate_visual_choreography(spec) == []
+
+        # Exporting & re-parsing preserves style_mode, speaker_role, subtitle_vi, shot_class, pacing_phase
+        exported = export_pilot_spec_json(spec)
+        assert exported["style_mode"] == "pure_ai_film"
+        reparsed = parse_pilot_spec(exported)
+        assert reparsed.style_mode == "pure_ai_film"
+        b6 = next(b for b in reparsed.all_beats() if b.beat_id == "b06")
+        assert b6.speaker_role == "enemy_subtitled"
+        assert b6.subtitle_vi == "Đuổi theo! Đập tan bọn thuyền nhỏ Giao Châu!"
+        assert b6.shot_class == "frame_within_frame"
+        assert b6.pacing_phase == "compression"
+        assert b6.target_duration_sec == 7.8
+
+        # Adding non-diegetic map or forensic plate into pure_ai_film MUST fail
+        spec_with_map = self._build_14beat_pure_ai_spec()
+        spec_with_map.chapters[0].beats[4] = _make_terrain_beat("b05_map")
+        errs = validate_visual_choreography(spec_with_map)
+        assert any("pure_ai_film forbids non-diegetic" in e for e in errs)
+
+    def test_hybrid_85_15_pilot_and_full_episode_choreography(self) -> None:
+        pilot = self._build_14beat_hybrid_spec()
+        assert pilot.validate() == []
+        assert validate_visual_choreography(pilot) == []
+
+        # Missing forensic_evidence_reveal fails hybrid_85_15
+        no_forensic = self._build_14beat_hybrid_spec()
+        no_forensic.chapters[0].beats[12] = self._make_cinema_beat("b13", shot_class="high_angle_drone")
+        assert any("forensic_evidence_reveal" in e for e in validate_visual_choreography(no_forensic))
+
+        # Missing spatial_terrain_ops fails hybrid_85_15
+        no_map = self._build_14beat_hybrid_spec()
+        no_map.chapters[0].beats[6] = self._make_cinema_beat("b07", shot_class="council_blocking")
+        no_map.chapters[0].beats[7] = self._make_cinema_beat("b08", shot_class="high_angle_drone")
+        assert any("spatial_terrain_ops" in e for e in validate_visual_choreography(no_map))
+
+        # Wrong map_entry transition fails hybrid_85_15
+        bad_tr = self._build_14beat_hybrid_spec()
+        bad_tr.transitions.map_entry = "hard_cut_j_cut"
+        assert any("map_camera_zoom_match" in e for e in validate_visual_choreography(bad_tr))
+
+        # Full 40-beat 10m episode with 34 cinema (85%) + 3 spatial + 3 forensic (15%) passes
+        full_beats: list[BeatSpec] = []
+        shot_cycle = ("1st_person_pov", "macro_prop", "frame_within_frame", "over_the_shoulder", "high_angle_drone")
+        cinema_idx = 0
+        for i in range(40):
+            bid = f"fb_{i:02d}"
+            if i in (10, 20, 30):
+                full_beats.append(
+                    BeatSpec(
+                        beat_id=bid,
+                        visual_mode=VisualMode.SPATIAL_TERRAIN_OPS.value,
+                        tts_text=f"Bản đồ chiến thuật {i}",
+                        spatial_terrain_ops=SpatialTerrainSpec(peripheral_vignette_darkness=0.75),
+                    )
+                )
+            elif i in (14, 24, 34):
+                full_beats.append(
+                    BeatSpec(
+                        beat_id=bid,
+                        visual_mode=VisualMode.FORENSIC_EVIDENCE_REVEAL.value,
+                        tts_text=f"Chính sử trích dẫn {i}",
+                        forensic_evidence_reveal=ForensicRevealSpec(
+                            layout="primary_chronicle",
+                            chronicle_source="Đại Việt Sử Ký Toàn Thư",
+                            text_color_hex="#FFF5D6",
+                        ),
+                    )
+                )
+            else:
+                full_beats.append(self._make_cinema_beat(bid, shot_class=shot_cycle[cinema_idx % len(shot_cycle)]))
+                cinema_idx += 1
+
+        full_spec = PilotSpec(
+            job_id="test_full_hybrid",
+            style_mode="hybrid_85_15",
+            chapters=[ChapterSpec(chapter_idx=1, chapter_title="FULL", beats=full_beats)],
+        )
+        assert full_spec.validate() == []
+        assert validate_visual_choreography(full_spec) == []
+
+    def test_multi_role_speaker_filters_and_enemy_subtitle_overlay(self, tmp_path) -> None:
+        import subprocess
+
+        import cv2
+        from fx_warehouse.reborn_long_cinema import VALID_SPEAKER_ROLES, build_speaker_role_audio_filter
+        from tools.produce_reborn_long_pilot import _render_enemy_subtitle_overlay_png
+
+        assert set(VALID_SPEAKER_ROLES) == {
+            "narrator",
+            "commander_field",
+            "scout_messenger",
+            "imperial_edict",
+            "enemy_subtitled",
+        }
+        chains = {}
+        for role in VALID_SPEAKER_ROLES:
+            af = build_speaker_role_audio_filter(role)
+            assert af
+            chains[role] = af
+            # Verify each acoustic filter compiles and runs cleanly in real FFmpeg
+            res = subprocess.run(
+                [
+                    "ffmpeg", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=0.2",
+                    "-af", af, "-f", "null", "-",
+                ],
+                capture_output=True, text=True,
+            )
+            assert res.returncode == 0, f"FFmpeg rejected speaker_role={role} filter {af!r}: {res.stderr}"
+
+        assert len(set(chains.values())) == 5
+
+        with pytest.raises(ValueError, match="Unsupported speaker_role"):
+            build_speaker_role_audio_filter("robot_tts")
+
+        # enemy_subtitled without subtitle_vi fails BeatSpec validation
+        bad_enemy = self._make_cinema_beat("e1", speaker_role="enemy_subtitled", subtitle_vi="")
+        assert any("subtitle_vi" in e for e in bad_enemy.validate())
+
+        # Render crisp bottom-center white black-stroked zero-box Vietnamese subtitle PNG
+        sub_png = tmp_path / "enemy_sub.png"
+        _render_enemy_subtitle_overlay_png("Đuổi theo! Đập tan bọn thuyền nhỏ Giao Châu!", sub_png, width=640, height=360)
+        assert sub_png.is_file()
+        rgba = cv2.imread(str(sub_png), cv2.IMREAD_UNCHANGED)
+        assert rgba is not None and rgba.shape == (360, 640, 4)
+        # Top 60% of frame must remain completely transparent (zero boxes)
+        assert int(rgba[:216, :, 3].max()) == 0
+        # Bottom-center contains opaque white stroked subtitle pixels
+        assert int(rgba[250:340, 100:540, 3].max()) == 255
+        assert int(rgba[250:340, 100:540, 0].max()) == 255
+
+    def test_pov_macro_cinematography_gate_and_inference(self) -> None:
+        from fx_warehouse.reborn_long_cinema import infer_beat_shot_class, validate_pov_macro_cinematography
+
+        # Inference works from prompt cues when shot_class is empty
+        b_pov = self._make_cinema_beat("p1", shot_class="", prompt="1st-person POV wooden decoy prow gliding through river mist, no text")
+        b_mac = self._make_cinema_beat("m1", shot_class="", prompt="Macro close-up hands driving ironwood stake into riverbed mud, no text")
+        b_fwf = self._make_cinema_beat("f1", shot_class="", prompt="Frame-within-frame looking through reed bank at war-junks, no text")
+        assert infer_beat_shot_class(b_pov) == "1st_person_pov"
+        assert infer_beat_shot_class(b_mac) == "macro_prop"
+        assert infer_beat_shot_class(b_fwf) == "frame_within_frame"
+
+        # Missing core shot classes fails gate
+        flat_beats = [self._make_cinema_beat(f"w_{i}", shot_class="wide_establishing") for i in range(6)]
+        flat_spec = PilotSpec(
+            style_mode="pure_ai_film",
+            chapters=[ChapterSpec(chapter_idx=1, chapter_title="FLAT", beats=flat_beats)],
+        )
+        errs = validate_pov_macro_cinematography(flat_spec)
+        assert any("1st_person_pov" in e for e in errs)
+        assert any("macro_prop" in e for e in errs)
+        assert any("frame_within_frame" in e for e in errs)
+        assert any("4+ consecutive" in e for e in errs)
+
+    def test_compress_then_explode_pacing_helper_and_validator(self) -> None:
+        from fx_warehouse.reborn_long_cinema import (
+            plan_compress_then_explode_pacing,
+            validate_compress_then_explode_pacing,
+        )
+
+        spec = self._build_14beat_pure_ai_spec()
+        assert validate_compress_then_explode_pacing(spec) == []
+        plan = plan_compress_then_explode_pacing(spec)
+        assert plan["compression_count"] == 5
+        assert plan["climax_explode_count"] == 4
+        assert 7.0 <= plan["compression_avg_sec"] <= 9.0
+        assert 3.5 <= plan["climax_avg_sec"] <= 4.6
+        assert plan["compression_to_explode_ratio"] >= 1.5
+        assert plan["has_compress_explode_contrast"] is True
+
+        # Too-fast compression beat (5.0s) or too-slow climax beat (6.5s) fails
+        bad_spec = self._build_14beat_pure_ai_spec()
+        bad_spec.chapters[0].beats[4].target_duration_sec = 5.0  # compression < 7.0s
+        bad_spec.chapters[0].beats[9].target_duration_sec = 6.5  # climax > 4.6s
+        errs = validate_compress_then_explode_pacing(bad_spec)
+        assert any("compression pacing duration" in e for e in errs)
+        assert any("climax_explode pacing duration" in e for e in errs)
+
+    def test_expanded_anti_ai_rules_timestamps_modern_military_flags_and_sparkle(self) -> None:
+        from fx_warehouse.reborn_long_cinema import (
+            ANTI_AI_QA_RULES,
+            REMOTE_REBORN_NVENC_SCRIPT,
+            validate_beat_anti_ai_contract,
+            validate_sparkle_cleanup_contract,
+        )
+        from tools.produce_reborn_long_pilot import REMOTE_REBORN_CHUNK_NVENC_SCRIPT, validate_spec
+
+        assert "camera_hud_timestamp_hallucinations" in ANTI_AI_QA_RULES
+        assert "modern_military_anachronisms" in ANTI_AI_QA_RULES
+        assert "flow_sparkle_cleanup" in ANTI_AI_QA_RULES
+
+        # 1) Corner camera timestamp hallucinations (MAR 1979, REC, camcorder HUD) blocked
+        ts_beat = {
+            "beat_id": "b_ts",
+            "visual_mode": "moving_cinema",
+            "moving_cinema": {
+                "prompt": "16:9 35mm bunker scene with MAR 1979 corner timestamp and REC indicator, no text",
+            },
+        }
+        v_ts = validate_beat_anti_ai_contract(ts_beat, historical_era_year=1979)
+        assert len([v for v in v_ts if "camera_hud_timestamp_hallucination" in v]) >= 2
+
+        # Negated camera HUD guardrail is allowed
+        clean_hud_beat = {
+            "beat_id": "b_clean_hud",
+            "visual_mode": "moving_cinema",
+            "moving_cinema": {
+                "prompt": "16:9 35mm bunker scene, no camcorder HUD, zero REC, no corner timestamp, no text",
+            },
+        }
+        assert validate_beat_anti_ai_contract(clean_hud_beat, historical_era_year=1979) == []
+
+        # 2) Modern military aircraft/ships & red-yellow-star flags blocked in ancient 938 AD
+        anach_beat = {
+            "beat_id": "b_anach",
+            "visual_mode": "moving_cinema",
+            "moving_cinema": {
+                "prompt": "16:9 C-130J cargo plane and destroyer warship with red-yellow-star flag over river, no text",
+            },
+        }
+        v_an = validate_beat_anti_ai_contract(anach_beat, historical_era_year=938)
+        assert any("modern_military_anachronism" in v for v in v_an)
+        assert any("historical_flag_anachronism" in v for v in v_an)
+
+        # 3) Sparkle cleanup contract enforces delogo + W-w-36:H-h-36 + overscan >= 1.08
+        spec = self._build_14beat_pure_ai_spec()
+        assert validate_sparkle_cleanup_contract(spec, mp4_overscan=1.10, png_overscan=1.03) == []
+        spec.delogo = False
+        assert any("delogo" in e for e in validate_sparkle_cleanup_contract(spec))
+        assert any("delogo" in e for e in validate_spec(spec))
+        assert any("mp4_overscan" in e for e in validate_sparkle_cleanup_contract(spec, mp4_overscan=1.02))
+
+        for script in (REMOTE_REBORN_NVENC_SCRIPT, REMOTE_REBORN_CHUNK_NVENC_SCRIPT):
+            assert "1.12" in script
+            assert "delogo_filter" in script
+
+    def test_hybrid_vignette_and_fff5d6_chronicle_rendering_plus_cli_style_mode(self, tmp_path) -> None:
+        import os
+        import subprocess
+        import sys
+
+        import cv2
+        from fx_warehouse.reborn_long_cinema import build_forensic_reveal_layout
+        from tools.produce_reborn_long_pilot import (
+            _apply_peripheral_spotlight_vignette,
+            _render_forensic_sequence,
+            build_production_plan,
+        )
+
+        # 1) 75% dark peripheral spotlight vignette keeps center bright and darkens corners ~75%
+        bright_map = np.full((360, 640, 3), 200, dtype=np.uint8)
+        vig_map = _apply_peripheral_spotlight_vignette(bright_map, darkness=0.75)
+        center_luma = float(vig_map[180, 320].mean())
+        corner_luma = float(vig_map[0, 0].mean())
+        assert center_luma > 190.0
+        assert 40.0 <= corner_luma <= 65.0  # ~25% of 200 = 50
+
+        # 2) Zero-Box #FFF5D6 Primary Chronicle spotlight renders ivory-gold text + source citation
+        fr = ForensicRevealSpec(
+            layout="primary_chronicle",
+            headline_text="Quân Nam Hán đại bại trên sông Bạch Đằng.",
+            chronicle_source="Đại Việt Sử Ký Toàn Thư",
+            text_color_hex="#FFF5D6",
+            zero_rectangles=True,
+            zero_left_stripes=True,
+        )
+        layout = build_forensic_reveal_layout(fr, width=640, height=360)
+        assert layout["chronicle"]["text_color_hex"] == "#FFF5D6"
+        assert layout["chronicle"]["zero_boxes"] is True
+        seq_dir = tmp_path / "chronicle_seq"
+        _render_forensic_sequence(layout, seq_dir, n_frames=4, width=640, height=360)
+        arr = cv2.imread(str(seq_dir / "frame_0003.jpg"))
+        assert arr is not None and arr.shape == (360, 640, 3)
+        assert float(arr.max()) > 200.0
+
+        # 3) build_production_plan + CLI --style-mode validation
+        hybrid_spec = self._build_14beat_hybrid_spec()
+        plan = build_production_plan(hybrid_spec)
+        assert plan["style_mode"] == "hybrid_85_15"
+        assert any(b["speaker_role"] == "enemy_subtitled" for b in plan["stages"]["stage_1_audio"]["beats"])
+
+        spec_file = tmp_path / "hybrid_spec.json"
+        spec_file.write_text(json.dumps(export_pilot_spec_json(hybrid_spec), ensure_ascii=False), encoding="utf-8")
+        repo_root = Path(__file__).resolve().parents[2]
+        res = subprocess.run(
+            [
+                sys.executable, "-m", "tools.produce_reborn_long_pilot",
+                "--spec", str(spec_file),
+                "--out-dir", str(tmp_path / "out"),
+                "--style-mode", "hybrid_85_15",
+                "--stage", "validate",
+            ],
+            cwd=str(repo_root),
+            env={**os.environ, "PYTHONPATH": str(repo_root / "sys")},
+            capture_output=True, text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        payload = json.loads(res.stdout)
+        assert payload["status"] == "VALID"
+        assert payload["style_mode"] == "hybrid_85_15"
+
+
+class TestDualSourceVoiceContract:
+    """Tests for Dual-Source Voice Contract (Google Flow native character dialogue vs Narrator-only OmniVoice)."""
+
+    def test_dialogue_source_constants_and_voice_dna_presets(self) -> None:
+        from fx_warehouse.reborn_long_cinema import (
+            DEFAULT_FLOW_CHARACTER_VOICE_PRESETS,
+            VALID_DIALOGUE_SOURCES,
+        )
+
+        assert VALID_DIALOGUE_SOURCES == ("", "omnivoice_narrator", "flow_native", "silence")
+        for role in ("commander_field", "scout_messenger", "imperial_edict", "enemy_subtitled"):
+            preset = DEFAULT_FLOW_CHARACTER_VOICE_PRESETS[role]
+            assert "year-old" in preset
+            assert "Hz" in preset
+            assert ("baritone" in preset) or ("tenor" in preset)
+            assert "lips moving in exact natural sync, realistic outdoor acoustics, zero background music" in preset
+
+    def test_beat_dialogue_source_validation_and_roundtrip(self) -> None:
+        from fx_warehouse.reborn_long_cinema import CharacterAnchorSpec
+
+        anchor_locked = CharacterAnchorSpec(
+            character_id="ngo_quyen",
+            name_vi="Ngô Quyền",
+            face_and_age_dna="Vietnamese commander in his late 30s, sharp brow, weathered skin",
+            armor_and_wardrobe_lock="10th century Dai Viet crimson cloak over dark iron lamellar armor",
+            voice_dna_lock="male, 39-year-old, deep baritone 105Hz, calm Northern Vietnamese cadence",
+        )
+        anchor_plain = CharacterAnchorSpec(
+            character_id="dai_viet_scout",
+            name_vi="Trinh sát Đại Việt",
+            face_and_age_dna="Young Vietnamese river scout in his early 20s",
+            armor_and_wardrobe_lock="Dark indigo linen tunic and bamboo rain cloak",
+        )
+
+        beat_cmd = _make_moving_cinema_beat(
+            "b_cmd",
+            speaker_role="commander_field",
+            dialogue_source="flow_native",
+            character_ids=["ngo_quyen"],
+            tts_text="Rút thuyền nhỏ vào lạch sậy, đợi nước ròng!",
+        )
+        beat_nar = _make_moving_cinema_beat(
+            "b_nar",
+            speaker_role="narrator",
+            dialogue_source="omnivoice_narrator",
+            tts_text="Đó là khoảnh khắc định đoạt toàn cục.",
+        )
+        beat_default = _make_moving_cinema_beat("b_def", speaker_role="narrator", dialogue_source="")
+        assert beat_cmd.validate() == []
+        assert beat_nar.validate() == []
+
+        bad_beat = _make_moving_cinema_beat("b_bad", dialogue_source="elevenlabs_clone")
+        errs = bad_beat.validate()
+        assert any("dialogue_source" in e for e in errs)
+
+        spec = PilotSpec(
+            job_id="test_dual_voice_roundtrip",
+            style_mode="hybrid_85_15",
+            character_roster=[anchor_locked, anchor_plain],
+            chapters=[
+                ChapterSpec(
+                    chapter_idx=1,
+                    chapter_title="CHƯƠNG I",
+                    beats=[beat_cmd, beat_nar, beat_default],
+                )
+            ],
+        )
+        exported = export_pilot_spec_json(spec)
+        roster_by_id = {c["character_id"]: c for c in exported["character_roster"]}
+        assert roster_by_id["ngo_quyen"]["voice_dna_lock"] == anchor_locked.voice_dna_lock
+        assert "voice_dna_lock" not in roster_by_id["dai_viet_scout"]
+
+        beats_by_id = {b["beat_id"]: b for b in exported["chapters"][0]["beats"]}
+        assert beats_by_id["b_cmd"]["dialogue_source"] == "flow_native"
+        assert beats_by_id["b_nar"]["dialogue_source"] == "omnivoice_narrator"
+        assert "dialogue_source" not in beats_by_id["b_def"]
+
+        reparsed = parse_pilot_spec(exported)
+        rep_roster = {c.character_id: c for c in reparsed.character_roster}
+        assert rep_roster["ngo_quyen"].voice_dna_lock == anchor_locked.voice_dna_lock
+        assert rep_roster["dai_viet_scout"].voice_dna_lock == ""
+        rep_beats = {b.beat_id: b for b in reparsed.all_beats()}
+        assert rep_beats["b_cmd"].dialogue_source == "flow_native"
+        assert rep_beats["b_nar"].dialogue_source == "omnivoice_narrator"
+        assert rep_beats["b_def"].dialogue_source == ""
+
+    def test_resolve_beat_dialogue_source(self) -> None:
+        from fx_warehouse.reborn_long_cinema import resolve_beat_dialogue_source
+
+        assert resolve_beat_dialogue_source(_make_silence_beat("s1"), "pure_ai_film") == "silence"
+        assert (
+            resolve_beat_dialogue_source(
+                _make_moving_cinema_beat("b_exp", speaker_role="commander_field", dialogue_source="omnivoice_narrator"),
+                "pure_ai_film",
+            )
+            == "omnivoice_narrator"
+        )
+        assert resolve_beat_dialogue_source(_make_moving_cinema_beat("b_nar", speaker_role="narrator"), "hybrid_85_15") == "omnivoice_narrator"
+        for role in ("commander_field", "scout_messenger", "imperial_edict", "enemy_subtitled"):
+            extra = {"subtitle_vi": "Tiến lên!"} if role == "enemy_subtitled" else {}
+            b = _make_moving_cinema_beat(f"b_{role}", speaker_role=role, **extra)
+            assert resolve_beat_dialogue_source(b, "pure_ai_film") == "flow_native"
+            assert resolve_beat_dialogue_source(b, "hybrid_85_15") == "flow_native"
+            assert resolve_beat_dialogue_source(b, "v11_5_reborn") == "flow_native"
+
+    def test_build_flow_character_dialogue_prompt_flow_native_and_silent_guards(self) -> None:
+        from fx_warehouse.reborn_long_cinema import (
+            DEFAULT_FLOW_CHARACTER_VOICE_PRESETS,
+            CharacterAnchorSpec,
+            build_flow_character_dialogue_prompt,
+        )
+
+        anchor = CharacterAnchorSpec(
+            character_id="ngo_quyen",
+            name_vi="Ngô Quyền",
+            face_and_age_dna="Vietnamese commander in his late 30s",
+            armor_and_wardrobe_lock="Crimson cloak and dark lamellar armor",
+            voice_dna_lock="male, 39-year-old, resonant baritone 106Hz, gritty steady timbre, crisp Northern Vietnamese cadence",
+        )
+
+        # 1) flow_native strips silent guards, preserves `no text`, injects Voice-DNA & spoken quote
+        cmd_beat = BeatSpec(
+            beat_id="b_cmd_sync",
+            visual_mode="moving_cinema",
+            speaker_role="commander_field",
+            character_ids=["ngo_quyen"],
+            tts_text="Chờ thủy triều rút rồi mới phát hỏa hiệu!",
+            moving_cinema=MovingCinemaSpec(
+                prompt="16:9 35mm OTS shot of commander on wooden prow, mouth closed, zero speech, no talking, zero English speech, no text.",
+                model="macaron_cookie",
+            ),
+        )
+        res_cmd = build_flow_character_dialogue_prompt(cmd_beat, [anchor], style_mode="pure_ai_film")
+        assert res_cmd["dialogue_source"] == "flow_native"
+        assert res_cmd["voice_dna_lock"] == anchor.voice_dna_lock
+        assert res_cmd["no_talking_prompt_guard"] is False
+        assert res_cmd["keep_veo_audio"] is True
+        assert res_cmd["omit_omnivoice_tts"] is True
+        p_low = res_cmd["prompt"].lower()
+        assert "no talking" not in p_low
+        assert "mouth closed" not in p_low
+        assert "zero speech" not in p_low
+        assert "zero english speech" not in p_low
+        assert "no text" in p_low
+        assert anchor.voice_dna_lock in res_cmd["prompt"]
+        assert '"Chờ thủy triều rút rồi mới phát hỏa hiệu!"' in res_cmd["prompt"]
+        assert "lips moving in exact natural sync with speech, realistic diegetic outdoor acoustics, zero background music" in res_cmd["prompt"]
+
+        # 2) Fallback to DEFAULT_FLOW_CHARACTER_VOICE_PRESETS when roster has no voice_dna_lock
+        scout_beat = BeatSpec(
+            beat_id="b_scout_sync",
+            visual_mode="moving_cinema",
+            speaker_role="scout_messenger",
+            character_ids=["unknown_scout"],
+            tts_text="Thưa tướng quân, chiến thuyền Nam Hán đã vào cửa sông!",
+            moving_cinema=MovingCinemaSpec(
+                prompt="16:9 35mm frame-within-frame through bamboo reeds, no talking, no text",
+                model="veo_3_1_lite",
+            ),
+        )
+        res_scout = build_flow_character_dialogue_prompt(scout_beat, {"ngo_quyen": anchor}, style_mode="hybrid_85_15")
+        assert res_scout["dialogue_source"] == "flow_native"
+        assert res_scout["voice_dna_lock"] == DEFAULT_FLOW_CHARACTER_VOICE_PRESETS["scout_messenger"]
+        assert res_scout["no_talking_prompt_guard"] is False
+        assert res_scout["omit_omnivoice_tts"] is True
+        assert "no talking" not in res_scout["prompt"].lower()
+
+        # 3) omnivoice_narrator enforces silent-mouth guard and keeps OmniVoice active
+        nar_beat = BeatSpec(
+            beat_id="b_nar_guard",
+            visual_mode="moving_cinema",
+            speaker_role="narrator",
+            tts_text="Đêm trước trận đánh, mặt sông tĩnh lặng đến rợn người.",
+            moving_cinema=MovingCinemaSpec(
+                prompt="16:9 35mm wide establishing shot of dark river estuary, no text",
+                model="macaron_cookie",
+            ),
+        )
+        res_nar = build_flow_character_dialogue_prompt(nar_beat, [anchor], style_mode="hybrid_85_15")
+        assert res_nar["dialogue_source"] == "omnivoice_narrator"
+        assert res_nar["voice_dna_lock"] == ""
+        assert res_nar["no_talking_prompt_guard"] is True
+        assert res_nar["keep_veo_audio"] is True
+        assert res_nar["omit_omnivoice_tts"] is False
+        assert "mouth closed, zero speech, no talking" in res_nar["prompt"].lower()
+
+        # 4) silence drop enforces silent-mouth guard and omits OmniVoice
+        sil_beat = _make_silence_beat("b_sil_guard")
+        res_sil = build_flow_character_dialogue_prompt(sil_beat, [anchor], style_mode="pure_ai_film")
+        assert res_sil["dialogue_source"] == "silence"
+        assert res_sil["voice_dna_lock"] == ""
+        assert res_sil["no_talking_prompt_guard"] is True
+        assert res_sil["keep_veo_audio"] is True
+        assert res_sil["omit_omnivoice_tts"] is True
+        assert "mouth closed, zero speech, no talking" in res_sil["prompt"].lower()
+
+    def test_omni_flash_default_model_and_unlimited_colab_worker_scaling(self) -> None:
+        from fx_warehouse.reborn_long_cinema import (
+            _parse_moving_cinema,
+            resolve_colab_render_workers,
+        )
+
+        # Omni 1.2 Flash (macaron_cookie) is the default model; veo_3_1_lite remains valid fallback
+        default_mc = MovingCinemaSpec(prompt="16:9 35mm river fleet advancing, no text")
+        assert default_mc.model == "macaron_cookie"
+        assert default_mc.validate() == []
+
+        parsed_default = _parse_moving_cinema({"prompt": "16:9 35mm night ambush, no text"})
+        assert parsed_default is not None
+        assert parsed_default.model == "macaron_cookie"
+
+        fallback_mc = MovingCinemaSpec(prompt="16:9 35mm fallback shot, no text", model="veo_3_1_lite")
+        assert fallback_mc.validate() == []
+
+        # resolve_colab_render_workers scales freely to max(1, available_unique_accounts) with zero <=6 cap
+        assert resolve_colab_render_workers(None, 15) == 15
+        assert resolve_colab_render_workers("auto", 24) == 24
+        assert resolve_colab_render_workers("max", 12) == 12
+        assert resolve_colab_render_workers(10, 15) == 10
+        assert resolve_colab_render_workers("12", 10) == 10
+        assert resolve_colab_render_workers(8, 0) == 1
+        with pytest.raises(ValueError):
+            resolve_colab_render_workers(0, 8)
+
+
+

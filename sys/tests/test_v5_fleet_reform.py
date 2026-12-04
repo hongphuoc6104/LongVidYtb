@@ -292,17 +292,20 @@ def test_unified_vp_cli_and_modular_dashboard_endpoints(tmp_path: Path, capsys) 
 
 
 def test_consolidated_seven_skills_and_38_channel_playbooks(capsys) -> None:
-    """Verify exact 7 consolidated skills, zero per-channel skills, and 38/38 valid channel playbooks."""
+    """Verify exact 10 consolidated skills, zero per-channel skills, and 38/38 valid channel playbooks."""
     from channels.playbook_registry import validate_all_channel_playbooks
 
     skills_dir = REPO_ROOT / ".agents" / "skills"
     found = sorted(p.parent.name for p in skills_dir.glob("*/SKILL.md"))
     expected = [
         "vp-channel-registry",
+        "vp-character-studio",
         "vp-colab-bridge",
         "vp-content-studio",
         "vp-engineering",
         "vp-flow-cdp",
+        "vp-flow-short-cinema",
+        "vp-omni-flash-cinema",
         "vp-production",
         "vp-visual-fx",
     ]
@@ -353,7 +356,7 @@ def test_turnkey_run_workflow_scripts_and_cli(capsys) -> None:
     for name in expected_scripts:
         assert name in prod_skill
 
-    assert len(list((REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md"))) == 7
+    assert len(list((REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md"))) == 10
 
     assert vp_cli_main(["workflows", "--json"]) == 0
     wf_out = json.loads(capsys.readouterr().out)

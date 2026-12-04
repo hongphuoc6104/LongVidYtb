@@ -540,3 +540,167 @@ def test_su_ke_lai_v8_continuous_chain_brief_and_playbook() -> None:
     assert "3.10s" in playbook_text
 
 
+def test_su_ke_lai_dual_mode_ai_docudrama_playbook_contracts() -> None:
+    """Verify Dual-Mode AI Historical Docudrama contracts (pure_ai_film & hybrid_85_15) across all 4 playbooks."""
+    pb_dir = SYS_DIR / "channels" / "su_ke_lai" / "playbook"
+    overview_text = (pb_dir / "overview.md").read_text(encoding="utf-8")
+    content_text = (pb_dir / "content.md").read_text(encoding="utf-8")
+    visual_text = (pb_dir / "visual.md").read_text(encoding="utf-8")
+    pacing_text = (pb_dir / "pacing.md").read_text(encoding="utf-8")
+
+    # Shared Dual-Mode & backward-compatibility markers across all 4 playbook files
+    shared_dual_markers = (
+        "VALID_STYLE_MODES",
+        "v11_5_reborn",
+        "pure_ai_film",
+        "hybrid_85_15",
+        "--style-mode pure_ai_film",
+        "--style-mode hybrid_85_15",
+        "1st_person_pov",
+        "macro_prop",
+        "#F49845",
+        "#FFF5D6",
+        "Đại Việt Sử Ký Toàn Thư",
+        "75%",
+    )
+    for fname, text in (
+        ("overview.md", overview_text),
+        ("content.md", content_text),
+        ("visual.md", visual_text),
+        ("pacing.md", pacing_text),
+    ):
+        for marker in shared_dual_markers:
+            assert marker in text, f"Missing dual-mode marker {marker!r} in {fname}"
+
+    for fname, text in (
+        ("overview.md", overview_text),
+        ("content.md", content_text),
+        ("pacing.md", pacing_text),
+    ):
+        for marker in ("7.5s–8.9s", "0.85s", "3.5s–4.5s"):
+            assert marker in text, f"Missing compress-then-explode marker {marker!r} in {fname}"
+
+    # Overview side-by-side & engine markers
+    for marker in (
+        "Phương án 1",
+        "Phương án 2",
+        "0–20s",
+        "#131311",
+        "#3D3A34",
+        "#D1DBDF",
+        "build_speaker_role_audio_filter",
+        "validate_pov_macro_cinematography",
+        "validate_compress_then_explode_pacing",
+        "validate_sparkle_cleanup_contract",
+    ):
+        assert marker in overview_text, f"Missing overview marker {marker!r}"
+
+    # Content Multi-Role Cold-Open & ancient-era character/vessel separation
+    for marker in (
+        "scout_messenger",
+        "commander_field",
+        "imperial_edict",
+        "enemy_subtitled",
+        "subtitle_vi",
+        "over_the_shoulder",
+        "frame_within_frame",
+        "lâu thuyền",
+        "Ngô Quyền",
+        "Lưu Hoằng Tháo",
+    ):
+        assert marker in content_text, f"Missing content marker {marker!r}"
+
+    # Visual 6-Group Choreography, #HEX 60-30-10 & Anti-AI/Sparkle Guardrails
+    for marker in (
+        ">= 18%",
+        ">= 15%",
+        "60-30-10",
+        "#131311",
+        "#3D3A34",
+        "#D1DBDF",
+        "#F49845",
+        "peripheral_vignette_darkness = 0.75",
+        "map_camera_zoom_match",
+        "CHRONICLE_TEXT_COLOR_HEX",
+        "MAR 1979",
+        "VTTV",
+        "lâu thuyền",
+        "W-w-36:H-h-36",
+    ):
+        assert marker in visual_text, f"Missing visual marker {marker!r}"
+
+    # Pacing Multi-Role Cold-Open & Compress-then-Explode Curve
+    for marker in (
+        "0–20s",
+        "COMPRESSION_CUT_RANGE_SEC",
+        "CLIMAX_EXPLODE_CUT_RANGE_SEC",
+        "silence_drop",
+        "climax_explode",
+        "1.35x",
+        "-11.0 LUFS",
+    ):
+        assert marker in pacing_text, f"Missing pacing marker {marker!r}"
+
+
+
+
+
+def test_su_ke_lai_v13_epic_20m_flagship_and_anti_flop_skill_contracts() -> None:
+    """Verify V13.0 topic-agnostic 20-25m epic docudrama & 5-phase anti-flop contracts across playbooks and core skills."""
+    pb_dir = SYS_DIR / "channels" / "su_ke_lai" / "playbook"
+    overview_text = (pb_dir / "overview.md").read_text(encoding="utf-8")
+    content_text = (pb_dir / "content.md").read_text(encoding="utf-8")
+    visual_text = (pb_dir / "visual.md").read_text(encoding="utf-8")
+    pacing_text = (pb_dir / "pacing.md").read_text(encoding="utf-8")
+
+    for fname, text in (
+        ("overview.md", overview_text),
+        ("content.md", content_text),
+        ("visual.md", visual_text),
+        ("pacing.md", pacing_text),
+    ):
+        assert "su_ke_lai_v13_epic_20m_flagship" in text, f"Missing V13.0 flagship marker in {fname}"
+
+    for marker in (
+        "0–65s",
+        "crowd_doubler",
+        "Bi tráng",
+        "Anh dũng",
+        "Chiến đấu nổi da gà",
+        "Tự hào dân tộc",
+        "CHAR_INTROS",
+        "CHAPTER_PLATES",
+        "Slice A",
+        "Slice B",
+        "--only-parts",
+        "part_lock_manifest.json",
+    ):
+        assert marker in overview_text, f"Missing V13.0 marker {marker!r} in overview.md"
+
+    for marker in ("P1_H01..H14", "Bi tráng", "Anh dũng", "Chiến đấu nổi da gà", "Tự hào dân tộc", "fact_vault.json"):
+        assert marker in content_text, f"Missing V13.0 marker {marker!r} in content.md"
+
+    for marker in ("CHAR_INTROS", "<= 6", "CHAPTER_PLATES", "HISTORICAL_GUARD_INLAND", "HISTORICAL_GUARD_COAST", "1280x720", "< 2MB"):
+        assert marker in visual_text, f"Missing V13.0 marker {marker!r} in visual.md"
+
+    for marker in ("soft_coda", "trail_ms=165", "final_word_clipped", "Slice A", "Slice B", "--only-parts", "#ab-test-button", "#spotlight-trailer-video", "#spotlight-featured-video", "UNLISTED", "16–20"):
+        assert marker in pacing_text, f"Missing V13.0 marker {marker!r} in pacing.md"
+
+    # Core skills verification (preserving 9-skill invariant & zero channel-slug leaks in vp-production/SKILL.md)
+    omni_dir = ROOT_DIR / ".agents" / "skills" / "vp-omni-flash-cinema"
+    omni_skill = (omni_dir / "SKILL.md").read_text(encoding="utf-8")
+    epic_sop_path = omni_dir / "references" / "epic-20m-modular-docudrama-sop.md"
+    assert epic_sop_path.is_file(), f"Missing {epic_sop_path}"
+    assert "epic-20m-modular-docudrama-sop.md" in omni_skill
+
+    char_dir = ROOT_DIR / ".agents" / "skills" / "vp-character-studio"
+    assert "CHAR_INTROS" in (char_dir / "SKILL.md").read_text(encoding="utf-8")
+    assert "CHAR_INTROS" in (char_dir / "references" / "character-anchor-and-voice-dna.md").read_text(encoding="utf-8")
+
+    prod_dir = ROOT_DIR / ".agents" / "skills" / "vp-production"
+    prod_skill = (prod_dir / "SKILL.md").read_text(encoding="utf-8")
+    for forbidden_slug in ("su_ke_lai", "co_the_ke", "ho_so_ky_la", "ban_do_quyen_luc", "chanh_niem_ke"):
+        assert forbidden_slug not in prod_skill, f"Forbidden channel slug {forbidden_slug} leaked into vp-production/SKILL.md"
+    checklist = (prod_dir / "references" / "new-episode-checklist.md").read_text(encoding="utf-8")
+    for marker in ("Pha 6B", "#ab-test-button", "#spotlight-trailer-video", "#spotlight-featured-video", "UNLISTED", "16–20"):
+        assert marker in checklist, f"Missing anti-flop marker {marker!r} in new-episode-checklist.md"
