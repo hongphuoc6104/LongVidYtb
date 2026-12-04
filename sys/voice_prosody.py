@@ -128,15 +128,69 @@ DYNAMIC_MICRO_GAIN_DB: dict[str, float] = {
     "reflective_lesson": -0.4,
 }
 
+# Aliases mapping V4 scaffold / shorthand delivery tags onto canonical cinema profiles
+DELIVERY_MODE_ALIASES: dict[str, str] = {
+    "punchy_hook": "climax_heroic",
+    "climax_surge": "climax_heroic",
+    "punch_drop": "dramatic_brake",
+}
+
+# Extended V14 storytelling cadence profiles (isolated from VOICE_DELIVERY_PROFILES 6-key contract)
+EXTENDED_STORYTELLING_PROFILES: dict[str, dict[str, Any]] = {
+    "dramatic_brake": _profile(
+        "dramatic_brake",
+        omni_speed=0.96,
+        atempo=1.00,
+        gap_after_sec=0.48,
+        micro_gain_db=1.2,
+        eq_chain=(
+            "highpass=f=72,equalizer=f=150:t=q:w=1.0:g=2.8,"
+            "equalizer=f=3200:t=q:w=1.0:g=2.4,lowpass=f=14500"
+        ),
+        description="Deliberate un-rushed 0.96x brake for short 2-6 word punchlines followed by a dramatic pause.",
+    ),
+    "campfire_intrigue": _profile(
+        "campfire_intrigue",
+        omni_speed=0.98,
+        atempo=1.06,
+        gap_after_sec=0.30,
+        micro_gain_db=-1.6,
+        eq_chain=(
+            "highpass=f=70,equalizer=f=145:t=q:w=1.0:g=2.6,"
+            "equalizer=f=3000:t=q:w=1.1:g=-0.8,lowpass=f=12500"
+        ),
+        description="Intimate campfire storyteller cadence for mystery setups before escalation.",
+    ),
+    "solemn_oath": _profile(
+        "solemn_oath",
+        omni_speed=0.98,
+        atempo=1.04,
+        gap_after_sec=0.44,
+        micro_gain_db=1.8,
+        eq_chain=(
+            "highpass=f=75,equalizer=f=148:t=q:w=1.0:g=2.8,"
+            "equalizer=f=260:t=q:w=1.4:g=-1.8,equalizer=f=3200:t=q:w=1.0:g=2.6,"
+            "lowpass=f=14500,aecho=0.95:0.95:46|86:0.038|0.016"
+        ),
+        description="Warm resonant baritone gravitas with subtle hall depth for immortal historical quotes and oaths.",
+    ),
+}
+
 
 def resolve_delivery_profile(mode: str | None) -> dict[str, Any]:
     """Return a copy of the prosody delivery profile with widened cinema dynamic contrast."""
-    key = (mode or "").strip()
-    if key not in VOICE_DELIVERY_PROFILES:
-        key = DEFAULT_DELIVERY_MODE
-    prof = dict(VOICE_DELIVERY_PROFILES[key])
-    if key in DYNAMIC_MICRO_GAIN_DB:
-        prof["micro_gain_db"] = DYNAMIC_MICRO_GAIN_DB[key]
+    raw_key = (mode or "").strip()
+    key = DELIVERY_MODE_ALIASES.get(raw_key, raw_key)
+    if key in VOICE_DELIVERY_PROFILES:
+        prof = dict(VOICE_DELIVERY_PROFILES[key])
+        if key in DYNAMIC_MICRO_GAIN_DB:
+            prof["micro_gain_db"] = DYNAMIC_MICRO_GAIN_DB[key]
+        return prof
+    if key in EXTENDED_STORYTELLING_PROFILES:
+        return dict(EXTENDED_STORYTELLING_PROFILES[key])
+    prof = dict(VOICE_DELIVERY_PROFILES[DEFAULT_DELIVERY_MODE])
+    if DEFAULT_DELIVERY_MODE in DYNAMIC_MICRO_GAIN_DB:
+        prof["micro_gain_db"] = DYNAMIC_MICRO_GAIN_DB[DEFAULT_DELIVERY_MODE]
     return prof
 
 
@@ -180,7 +234,9 @@ def split_text_with_pauses(text: str) -> list[dict[str, Any]]:
 __all__ = [
     "BASELINE_LUFS",
     "DEFAULT_DELIVERY_MODE",
+    "DELIVERY_MODE_ALIASES",
     "DYNAMIC_MICRO_GAIN_DB",
+    "EXTENDED_STORYTELLING_PROFILES",
     "PAUSE_RE",
     "VOICE_DELIVERY_PROFILES",
     "resolve_delivery_profile",

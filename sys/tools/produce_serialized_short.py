@@ -79,7 +79,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stage", choices=["all", "audio", "flow", "render"], default="all")
     parser.add_argument(
         "--format-profile",
-        choices=["auto", "serialized_detail_short", "viral_fast_loop_short", "short_9x16"],
+        choices=["auto", "serialized_detail_short", "viral_fast_loop_short", "short_9x16", "v7_model_twin_short"],
         default="auto",
         help="Short format profile (`auto` infers viral_fast_loop_short for <=16 beats else serialized_detail_short).",
     )

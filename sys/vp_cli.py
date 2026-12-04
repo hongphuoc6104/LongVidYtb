@@ -47,6 +47,7 @@ from channels.playbook_registry import (  # noqa: E402
 from channels.registry import get_channel  # noqa: E402
 from fx_warehouse.archetypes import get_channel_archetype  # noqa: E402
 from short_engine.archetype_packs import (  # noqa: E402
+    build_flow_cinema_short_scaffold,
     build_v4_short_spec_scaffold,
     clone_vn_short_spec_to_en_twin,
     validate_v4_short_spec,
@@ -175,13 +176,54 @@ def cmd_activate(args: argparse.Namespace) -> int:
 
 
 def cmd_scaffold_short(args: argparse.Namespace) -> int:
+    raw_mode = args.mode.strip().lower()
+    if raw_mode in ("flow_cinema", "goosebump_cinema", "v16_cinema"):
+        spec = build_flow_cinema_short_scaffold(
+            channel_id=args.channel,
+            topic_title=args.topic,
+            job_id=args.job_id,
+            hook_line=args.hook or "",
+            option_a=args.option_a or "",
+            option_b=args.option_b or "",
+            parent_long_id=getattr(args, "parent_long_id", "") or "",
+            series_id=args.series_id or "",
+            series_title=args.series_title or "",
+            series_order=int(args.series_order or 0),
+            series_total=int(args.series_total or 0),
+        )
+        violations = validate_v4_short_spec(spec)
+        out_path = Path(args.out) if args.out else (SYS_DIR / "runs" / spec["job_id"] / "short_spec.json")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        res = {
+            "status": "ok",
+            "job_id": spec["job_id"],
+            "channel_id": spec["channel_id"],
+            "format_profile": spec["format_profile"],
+            "visual_mode": spec["visual_mode"],
+            "schema_version": spec["schema_version"],
+            "archetype_id": spec["archetype_id"],
+            "series_id": spec.get("series_id", ""),
+            "series_title": spec.get("series_title", ""),
+            "series_order": spec.get("series_order", 0),
+            "series_total": spec.get("series_total", 0),
+            "spec_path": str(out_path),
+            "v4_violations": violations,
+            "next_command": (
+                f"./vp short --spec {out_path} --format-profile serialized_detail_short "
+                "--visual-mode smart_max_flow --render-mode single_pass"
+            ),
+        }
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
     mode_map = {
         "fast_loop": "viral_fast_loop_short",
         "viral_fast_loop_short": "viral_fast_loop_short",
         "serialized": "serialized_detail_short",
         "serialized_detail_short": "serialized_detail_short",
     }
-    fmt = mode_map.get(args.mode.strip().lower(), "viral_fast_loop_short")
+    fmt = mode_map.get(raw_mode, "viral_fast_loop_short")
     spec = build_v4_short_spec_scaffold(
         channel_id=args.channel,
         topic_title=args.topic,
@@ -364,6 +406,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sc.add_argument("--series-title", default="")
     p_sc.add_argument("--series-order", type=int, default=0)
     p_sc.add_argument("--series-total", type=int, default=0)
+    p_sc.add_argument("--parent-long-id", default="")
     p_sc.add_argument("--out", default=None)
 
     p_cl = sub.add_parser("clone-en", help="Clone a VN V4 Short spec onto its symmetric EN twin channel")

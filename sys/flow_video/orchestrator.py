@@ -24,7 +24,7 @@ for _p in (str(_REPO_ROOT), str(_SYS_DIR)):
         sys.path.insert(0, _p)
 
 from sys.flow_cdp.process_manager import get_process_manager
-from sys.flow_cdp.resource_locks import GlobalBrowserSlot, ProfilePortLock
+from sys.flow_cdp.resource_locks import DEFAULT_MAX_GLOBAL_BROWSERS, GlobalBrowserSlot, ProfilePortLock
 from sys.flow_video.chain_planner import (
     build_chain_tasks,
     export_remotion_beats,
@@ -392,6 +392,8 @@ class FlowVideoChainOrchestrator:
         self, clip: VideoClipTask, p_name: str, rem: int, clip_cost: int
     ) -> int | None:
         """Downgrade a >=10c account below Omni cost to 10c `veo_3_1_lite` Seam instead of exhausting."""
+        if os.environ.get("VP_STRICT_OMNI_FLASH_ONLY") == "1":
+            return None
         with self._state_lock:
             denied = p_name in self._tier0_veo_lite_denied_profiles
         if rem >= clip_cost or rem < 10 or denied:
@@ -608,6 +610,70 @@ class FlowVideoChainOrchestrator:
         if await asyncio.to_thread(browser_slot.acquire, timeout=timeout):
             return browser_slot
         return None
+
+    async def _prewarm_initial_sessions(
+        self,
+        candidates: list[dict[str, Any]],
+        target_count: int,
+    ) -> None:
+        """Sequentially pre-warm a small staggered ring of Flow Chrome sessions before video RPCs."""
+        if (
+            not self.reuse_warm_sessions
+            or self.dry_run
+            or "PYTEST_CURRENT_TEST" in os.environ
+            or DirectCDPProfileSession is None
+            or target_count <= 0
+        ):
+            return
+        pm = get_process_manager()
+        for p_cfg in candidates:
+            if len(self._warm_sessions) >= target_count:
+                break
+            port = int(p_cfg.get("cdp_port", 9222))
+            if port in self._warm_sessions:
+                continue
+            pname = str(p_cfg.get("name") or f"profile_{port}")
+            if self._is_profile_cooled_down(pname):
+                continue
+            port_lock = ProfilePortLock(port, owner_tag=f"prewarm_{pname}")
+            if not port_lock.acquire(timeout=1.5):
+                continue
+            browser_slot = await self._acquire_browser_slot(
+                f"prewarm_{pname}",
+                exclude_port=port,
+                timeout=10.0,
+            )
+            if browser_slot is None:
+                port_lock.release()
+                break
+            try:
+                if not self._launch_profile_browser(pm, p_cfg):
+                    port_lock.release()
+                    browser_slot.release()
+                    continue
+                self._launched_ports.add(port)
+                session = DirectCDPProfileSession(p_cfg)
+                await self._connect_session(session)
+                self._warm_sessions[port] = {
+                    "profile_cfg": p_cfg,
+                    "session": session,
+                    "port_lock": port_lock,
+                    "browser_slot": browser_slot,
+                    "credits_synced": False,
+                }
+                logger.info("[WARM_RING] Pre-warmed session %s (port %d) (%d/%d)", pname, port, len(self._warm_sessions), target_count)
+            except Exception as exc:
+                logger.warning("[WARM_RING] Pre-warm skipped %s (port %d): %s", pname, port, exc)
+                if port in self._warm_sessions:
+                    await self._close_warm_port(port)
+                else:
+                    try:
+                        pm.terminate_by_port(port)
+                    except Exception:
+                        pass
+                    self._launched_ports.discard(port)
+                    port_lock.release()
+                    browser_slot.release()
 
     PROVEN_WORKING_PROFILES = (
         "profile_22",
@@ -1629,6 +1695,15 @@ class FlowVideoChainOrchestrator:
             )
 
         num_workers = min(len(pending), self.max_workers, len(eligible_profiles))
+        warm_ring_size = min(
+            len(eligible_profiles),
+            max(3, int(self.max_workers) + 1),
+            int(DEFAULT_MAX_GLOBAL_BROWSERS),
+        )
+        await self._prewarm_initial_sessions(
+            eligible_profiles,
+            target_count=min(3, warm_ring_size, len(pending)),
+        )
         worker_queue: asyncio.Queue[VideoClipTask] = asyncio.Queue()
         for t in pending:
             worker_queue.put_nowait(t)
@@ -1839,35 +1914,60 @@ class FlowVideoChainOrchestrator:
                                                     break
                                     except Exception:
                                         pass
-                            warm_cand = next(
-                                (
-                                    cand
-                                    for cand in eligible_candidates
-                                    if int(cand.get("cdp_port", 0)) in self._warm_sessions
-                                    and self._profile_block_streaks.get(
-                                        str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0
+                            ready_warm_cands = [
+                                cand
+                                for cand in eligible_candidates
+                                if int(cand.get("cdp_port", 0)) in self._warm_sessions
+                                and self._profile_block_streaks.get(
+                                    str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0
+                                )
+                                == 0
+                                and not (
+                                    is_lite_task
+                                    and str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or "")
+                                    in denied_snapshot
+                                )
+                                and (
+                                    now
+                                    - self._profile_last_submit_at.get(
+                                        str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0.0
                                     )
-                                    == 0
-                                    and not (
-                                        is_lite_task
-                                        and str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or "")
-                                        in denied_snapshot
-                                    )
-                                    and self._profile_clip_counts.get(
-                                        str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0
-                                    )
-                                    <= min_clip_cnt
-                                    and (
-                                        now
-                                        - self._profile_last_submit_at.get(
-                                            str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0.0
+                                )
+                                >= min_gap_sec
+                            ]
+                            warm_cand = None
+                            cold_cand = None
+                            if self.reuse_warm_sessions and ready_warm_cands:
+                                warm_cand = min(
+                                    ready_warm_cands,
+                                    key=lambda c: (
+                                        self._profile_clip_counts.get(
+                                            str(c.get("name") or c.get("profile_dir") or c.get("id") or ""), 0
+                                        ),
+                                        self._profile_last_submit_at.get(
+                                            str(c.get("name") or c.get("profile_dir") or c.get("id") or ""), 0.0
+                                        ),
+                                    ),
+                                )
+                            if self.reuse_warm_sessions and len(self._warm_sessions) < warm_ring_size:
+                                cold_cand = next(
+                                    (
+                                        cand
+                                        for cand in eligible_candidates
+                                        if int(cand.get("cdp_port", 0)) not in self._warm_sessions
+                                        and self._profile_block_streaks.get(
+                                            str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or ""), 0
                                         )
-                                    )
-                                    >= min_gap_sec
-                                ),
-                                None,
-                            )
-                            profile_cfg = matched_cand or warm_cand or eligible_candidates[0]
+                                        == 0
+                                        and not (
+                                            is_lite_task
+                                            and str(cand.get("name") or cand.get("profile_dir") or cand.get("id") or "")
+                                            in denied_snapshot
+                                        )
+                                    ),
+                                    None,
+                                )
+                            profile_cfg = matched_cand or warm_cand or cold_cand or eligible_candidates[0]
                             sel_name = str(
                                 profile_cfg.get("name")
                                 or profile_cfg.get("profile_dir")

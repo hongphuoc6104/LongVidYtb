@@ -243,7 +243,9 @@ def build_scene_pair_tasks(
         clip_id = f"clip_{k:03d}_{sp.id}"
         out_path = clips_dir / f"{clip_id}.mp4"
         raw_prompt = sp.motion_prompt or "cinematic scene transition"
-        final_prompt = apply_prompt_guard(raw_prompt, no_talking_prompt_guard)
+        sp_guard = getattr(sp, "no_talking_prompt_guard", None)
+        eff_guard = no_talking_prompt_guard if sp_guard is None else bool(sp_guard)
+        final_prompt = apply_prompt_guard(raw_prompt, eff_guard)
 
         clip_model = getattr(sp, "video_model", None) or video_model
         t_mode = str(getattr(sp, "transition_mode", "frame_link") or "frame_link")

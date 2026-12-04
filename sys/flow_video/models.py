@@ -61,9 +61,13 @@ class ScenePairSpec:
     seam_dissolve_sec: float = 0.0
     clip_duration_sec: int | None = None
     oner_group_id: str | None = None
+    no_talking_prompt_guard: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        out = asdict(self)
+        if self.no_talking_prompt_guard is None:
+            out.pop("no_talking_prompt_guard", None)
+        return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScenePairSpec:
@@ -72,6 +76,7 @@ class ScenePairSpec:
             target_dur = data.get("target_duration_sec")
         raw_clip_dur = data.get("clip_duration_sec")
         raw_oner = data.get("oner_group_id")
+        raw_guard = data.get("no_talking_prompt_guard")
         return cls(
             id=str(data["id"]),
             start_image_path=data.get("start_image_path"),
@@ -89,6 +94,7 @@ class ScenePairSpec:
             seam_dissolve_sec=float(data.get("seam_dissolve_sec", 0.0)),
             clip_duration_sec=int(raw_clip_dur) if raw_clip_dur is not None else None,
             oner_group_id=str(raw_oner) if raw_oner is not None else None,
+            no_talking_prompt_guard=bool(raw_guard) if raw_guard is not None else None,
         )
 
 
