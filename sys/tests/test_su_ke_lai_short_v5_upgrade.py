@@ -246,11 +246,13 @@ def test_publish_altered_content_and_sister_guard(tmp_path: Path):
         validate_no_sister_channel_leak("su_ke_lai", "Ủng hộ @FirstPrinciplesInk nhé")
 
 
-def test_stage_a_profile_ordering_puts_rested_verified_first(tmp_path: Path):
+def test_stage_a_profile_ordering_puts_rested_verified_first(tmp_path: Path, monkeypatch):
     import json
     import time
 
     from short_engine.flow_stage import _ordered_stage_a_profiles
+
+    monkeypatch.delenv("VP_FLOW_PROFILES", raising=False)
 
     now = time.time()
     cpath = tmp_path / "credits.json"
