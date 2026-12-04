@@ -23,7 +23,7 @@ Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **m
 3. **Khóa Packaging & Funnel**:
    - `youtube_title <= 55` ký tự cho **cả** Long và Short (Short thêm `#Shorts`).
    - Long thumbnail (`16:9`) + Short thumbnail (`9:16`): **2–4 chữ IN HOA** sinh trực tiếp bằng Flow BELUGA (`thumbnail_spec.prompt`), **cả 2 file xuất bản bắt buộc `< 2.0 MB`** (cấm dán chữ PIL/HTML; giữ bản gốc làm `*_master.png` nếu cần nén JPG `Q94` / PNG 8-bit `< 2 MB`).
-   - Short khai báo `parent_long_id`, cầu nối thoại (`bridge`) + câu hỏi thảo luận (`close`) nằm gọn trong **15% cuối** (từ ~85% trở đi), kết hợp `12` beat `omni_flash` (`single_frame_i2v`, `end_image_path=null`).
+   - Short khai báo `parent_long_id`, cầu nối thoại (`bridge`) + câu hỏi thảo luận (`close`) nằm gọn trong **15% cuối** (từ ~85% trở đi), kết hợp `15–16` beat (`Mode A+` `54–72s`) hoặc `20–22` beat (`Mode B` `95–110s`, mặc định `--visual-mode smart_max_flow` `100%` clip động chi phí tối ưu).
 
 ---
 
@@ -43,7 +43,7 @@ Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **m
 ## Pha 1: Tác quyền Kịch bản, Beat Visual & Linter Gates
 1. **Lập Spec (`epXX_long_spec.json` & `epXX_short_spec.json`)**:
    - Long: tuân thủ số chapter (`8–12`), câu gốc và số beat ảnh (`240–350` beat, tách rõ 5 khối prompt theo `vp-channel-<id>`, `allowed_text=null` hoặc theo chuẩn kênh), bổ sung **Retention Reset mỗi 60–90s**, không có ký tự cấm / thuật ngữ hiện đại sai bối cảnh.
-   - Short: `12–18` beat độc lập (tuyệt đối không cắt thô giữa chương Long); lập `SceneMap` (`scene_map_planner.py`) trước khi sinh prompt để khóa Cast/Ref DAG và chọn tuyến `dual_model_seam` (`veo_3_1_lite` 10c Seam vs `omni_flash` Frame-Link).
+   - Short: `15–22` beat độc lập (`Mode A+` `15–16` hoặc `Mode B` `20–22`; tuyệt đối không cắt thô giữa chương Long); lập `SceneMap` (`scene_map_planner.py`) trước khi sinh prompt để khóa Cast/3-Ingredient Ref DAG (`REF_TYPE_IMAGE=1`) và chọn tuyến `--visual-mode smart_max_flow` (`omni_hero` cho Hook/`flow_native`/Frame-Link/Act 4 + `veo_lite_seam` `10c` cho nhịp chuyển), vượt qua `sys/short_engine/storytelling_gate.py` (nhịp câu răng cưa + xoay trục *"Nhưng/Vì vậy"* + `>= 3` `delivery_mode` có `dramatic_brake`).
 2. **Chạy đủ 4 Linter trước khi gọi TTS/Flow**:
    ```bash
    python3 sys/tools/fact_grounding_linter.py --content ... --vault sys/runs/<JOB_ID>/fact_vault.json --strict
@@ -63,7 +63,7 @@ Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **m
    - Chọn tài khoản `state == "healthy"`, `external_lock_busy == false`, đủ `available_seconds >= 1200`, `local_sessions == []` và không đụng phiên job khác.
 2. **Voice & Tốc độ chuẩn**:
    - Bắt buộc `VietNarrator_<channel_id>` qua **Colab T4 OmniVoice** (cấm `vi-VN-NamMinhNeural` / Edge-TTS).
-   - Với kênh có tốc độ cao (như `su_ke_lai` `1.30x`): sinh `BASE_OMNIVOICE_SPEED` (ví dụ `1.12`) trên Colab -> WSOLA `atempo` ra tốc độ mục tiêu, ghép theo timeline thật.
+   - Với kênh có tốc độ cao (như `su_ke_lai` `1.30x`): sinh `BASE_OMNIVOICE_SPEED` (ví dụ `1.12`) với `class_temperature=0.28`, `guidance_scale=2.4` (+ `mood_references` nếu có) trên Colab -> **`rubberband` bảo toàn formant + `deesser`** (fallback `atempo`) giữ riêng nhịp đinh `dramatic_brake` `0.96x`, giữ phụ âm cuối (`soft_coda +240ms`, `trail_ms=140`), hòa âm Spectral Sidechain Ducking & Anti-Gong Guard.
 3. **Bẫy kỹ thuật FFmpeg bắt buộc tránh**:
    - Trong `alimiter` **luôn truyền `:level=disabled`** kết hợp `aresample=192000` -> `alimiter` -> `aresample=48000` để FFmpeg không tự nâng gain lại lên `-10.0 LUFS` / `0 dBFS`.
    - Sau khi lắp xong `narration_master.wav`, đo kiểm `ffmpeg -af ebur128=peak=true`:
@@ -78,7 +78,7 @@ Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **m
 1. **Quy tắc Chrome & Pool ([.agents/rules/gpu-headless-chrome.md](../../../rules/gpu-headless-chrome.md))**:
    - Tối đa `img_workers=8`, `vid_workers=6` tùy VRAM; luôn tôn trọng stagger & cooldown, giữ job >30s có `schedule(DurationSeconds=45, TimerCondition="any")`.
 2. **Stage A (Ảnh & Thumbnail)**:
-   - Sinh đủ `240–350` ảnh Long (`16:9`), `12` ảnh Short (`9:16`), `thumbnail_16x9.png` (`< 2 MB`), `thumbnail_9x16.jpg` / `thumbnail_9x16.png` (**bắt buộc nén `< 2 MB` (`<= 2,097,152` bytes)**, giữ bản nét đầy đủ ở `thumbnail_9x16_master.png`).
+   - Sinh đủ `240–350` ảnh Long (`16:9`), `15–22` ảnh Short (`9:16`, gắn tối đa 3 `reference_media_ids` từ `character_anchors/`), `thumbnail_16x9.png` (`< 2 MB`), `thumbnail_9x16.jpg` / `thumbnail_9x16.png` (**bắt buộc nén `< 2 MB` (`<= 2,097,152` bytes)**, giữ bản nét đầy đủ ở `thumbnail_9x16_master.png`).
    - Xóa sao 4 cánh `clean_beluga_sparkle_pil` + overscan crop chuẩn tỷ lệ (`1920x1080` / `1080x1920`).
    - **Quét Letterbox Bar Đen bắt buộc**: quét toàn bộ PNG Long (`row_mean < 6.0 & row_std < 3.0` ở viền trên/dưới); nếu phát hiện bar đen do BELUGA vẽ, crop chặt lại từ ảnh raw gốc (`_flow_raw_staging/`) -> resize Lanczos -> kiểm chứng lại bằng `read_file`.
 3. **Stage B (Short Video Dual-Model Router: `veo_3_1_lite` Seam + `omni_flash` Frame-Link)**:
@@ -100,7 +100,7 @@ Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **m
    - Bật guard dừng failover sau tối đa `2` lỗi `COLAB_EXEC_UNCONFIRMED`.
 2. **Thông số xuất 2K**:
    - **Long 2K**: `2560x1440@30fps`, `cas=0.28`, `xfade=fade (0.24s)`, **không** burn phụ đề, logo `W-w-48:H-h-48`, mux lossless `-c copy` kèm `narration.m4a` (`-11.0 LUFS / <= -1.0 dBTP`) và `chapters_metadata.txt` -> `final_long_2k.mp4`.
-   - **Short 2K**: `1440x2560@30fps`, mở đầu `4` frame từ `thumbnail_9x16.png` + `12` clip `omni_flash` (`720x1280` gốc Flow upscale `lanczos + cas=0.55 + unsharp`) retime theo WAV, burn `_work_short/subtitles_kinetic_2k.ass`, logo `W-w-48:H-h-48`, `aac 256k` (`-11.0 LUFS / <= -1.0 dBTP`) -> `final_short_2k.mp4`. Lưu ý: clip video gốc từ Flow `omni_flash` có độ phân giải native `720x1280`, nên Short phụ thuộc vào bitrate `>= 20–34M` + bộ lọc sắc nét `cas/unsharp` và cần chờ YouTube xử lý xong `1440p VP9/AV1` trên `yt-dlp -F` trước khi kiểm tra độ nét trên player.
+   - **Short 2K**: `1440x2560@30fps`, mở đầu `4` frame từ `thumbnail_9x16.png` + `15–22` clip Flow (`720x1280` hoặc `veo_3_1_upsampler_1080p` upscale `lanczos + unsharp`, hỗ trợ `color_grade_mode="kodak_2383_lut3d"` nạp `kodak_2383.cube` `lut3d=interp=tetrahedral` + `deflicker`), retime theo WAV, burn `_work_short/subtitles_kinetic_2k.ass`, logo `W-w-36:H-h-36` (hoặc `W-w-48:H-h-48`), `aac 256k` (`-11.0 LUFS / <= -1.0 dBTP`) -> `final_short_2k.mp4`. Lưu ý: clip video gốc từ Flow có độ phân giải native `720x1280`, nên Short phụ thuộc vào bitrate `>= 20–34M` + `lut3d`/`unsharp` và cần chờ YouTube xử lý xong `1440p VP9/AV1` trên `yt-dlp -F` trước khi kiểm tra độ nét trên player.
 3. **Verify Teardown Colab**:
    ```bash
    ./pipeline colab pool-status   # Các account đã dùng bắt buộc local_sessions: []
@@ -228,3 +228,25 @@ Khi sản xuất tập Long `16:9` theo khuôn điện ảnh động **`M1-Flex 
    - Thêm cả Long & Short vào danh sách phát chính của kênh (nếu có), gắn End Screen & Info Card trên Long trong YouTube Studio.
    - Kiểm tra `yt-dlp -F <URL>` và `oEmbed HTTP 200` xác nhận video đã `PUBLIC` (không kẹt `"trạng thái nháp"`), YouTube đã xử lý xong độ phân giải HD/`2560x1440` (Long) và `1440x2560` VP9/AV1 (Short).
    - Đọc screenshot `/edit`, screenshot watch page bình luận ghim, và ảnh tab `/videos/short` bằng `read_file`: xác nhận **cả Long lẫn Short đều có `has_custom_thumbnail == true`, `subtitles` tiếng Việt, `@Channel đã ghim` ở comment đầu, `has_pill: true` trên Short**, `youtube_channel_map.json` & `video_review_queue.json` đã cập nhật, và Chrome Studio đã đóng sạch (`listening_count: 0`).
+
+
+---
+
+## Pha 6B: Quy Trình Chống Flop & Kích Nổ Phân Phối Flagship Long 5 Pha Trên YouTube Studio CDP
+Áp dụng ngay sau khi xuất bản **bất kỳ tập Flagship Long mới nào đăng với `--no-notify-subscribers`** (hoặc khi T+4h..6h lượng view thấp dù AVD giữ chân cao `>= 40%`):
+
+1. **Dọn Đường Lịch Đăng (`+/- 72h`) & Hẹn Giờ Bait Short `07:00` Sáng Hôm Sau**:
+   - Trước khi xuất bản tập lớn, dời toàn bộ lịch `SCHEDULED` Long/Short trùng hoặc sát ngày ra mắt (`+/- 72h`) ra ngoài cửa sổ ra mắt để tránh tự cạnh tranh đề xuất; đặt **1 Bait Short cùng chiến dịch** vào khung **`07:00 GMT+7` sáng hôm sau** gắn sẵn `Related Video` trỏ về tập Long vừa lên sóng.
+2. **Khử Từ Nhạy Cảm Thu Nhập & Bật Native 3-Way `Thử Nghiệm A/B` (`Tiêu đề và hình thu nhỏ`)**:
+   - Làm sạch tiêu đề, mô tả, và danh mục Chapters khỏi các cụm từ dễ kích hoạt cờ giới hạn quảng cáo (ví dụ `"cảm tử"` -> `"khiêu chiến"`, `"xé xác/xé toạc"` -> `"khóa chặt/nhấn chìm"`, `"tử trận"` -> `"đại bại/kết cục"`).
+   - Trên `/video/<VIDEO_ID>/edit`, bấm `#ab-test-button` -> chọn chip `YTCP-CHIP` **`"Tiêu đề và hình thu nhỏ"`** -> nạp **3 cặp đối chứng** gồm 3 tiêu đề câu hỏi tò mò/nghịch lý (`<= 55` ký tự, kết thúc bằng `?`, **0 từ trùng chữ trên thumbnail**, cấm văn phong sách giáo khoa) + 3 thumbnail Flow `BELUGA` `< 2 MB` tương phản sáng rực -> bấm `"Thiết lập thử nghiệm"` -> **bắt buộc bấm nút `#save` chính góc trên phải trang `/edit`** để lưu thật sự.
+   - Kiểm tra `/video/<VIDEO_ID>/copyright`: nếu chỉ là Content ID stem nhạc nền thông thường có ghi chú `"Không ảnh hưởng đến phạm vi tiếp cận của video"`, **TUYỆT ĐỐI KHÔNG** bấm `Kháng nghị` pháp lý khi chưa có chỉ định trực tiếp từ người dùng.
+3. **Khử Trùng Lặp (`UNLISTED` Bản Cũ Cùng Chủ Đề) & Bắc Cầu Top Long `PUBLIC`**:
+   - Chuyển mọi video Long cũ trùng trận đánh/đề tài sang **`UNLISTED`** và gắn dòng cầu nối ở đầu mô tả (`🎬 Xem bản Điện Ảnh Sử Thi mới nhất: https://youtu.be/<VIDEO_ID>`) để thuật toán Search/Suggested không chia đôi traffic về bản cũ.
+   - Chèn dòng cầu nối `🎬 Xem tập mới nhất...` lên đầu mô tả **`4–5` tập Long `PUBLIC` đang có lượt xem cao nhất kênh**.
+4. **Ghim Kép Trang Chủ Kênh (`/editing/hometab`) & Đăng Community Poll 4 Phương Án**:
+   - Vào `/editing/hometab`, cập nhật **CẢ HAI vị trí** `#spotlight-trailer-video` (*Video giới thiệu kênh cho người chưa đăng ký*) và `#spotlight-featured-video` (*Video nổi bật dành cho người đăng ký cũ*) bằng menu `#overflow-menu-button` -> `"Thay đổi video"` -> chọn `<VIDEO_ID>` -> bấm `"Xuất bản"`.
+   - Đăng **Community Poll 4 phương án** tranh luận lịch sử trên tab `/posts` của kênh kèm link `https://youtu.be/<VIDEO_ID>` ở cuối bài đăng để kích thích luồng trả về từ tab Cộng đồng.
+5. **Dẫn Dòng `16–20` Top `PUBLIC` Shorts (`Shorts River`) & Recycle Chrome Mỗi `2–3` Trang `/edit`**:
+   - Gắn `Related Video` (`ytcp-video-pick-dialog`) trên **`4` Bait Shorts cùng chủ đề** + **`12–16` Shorts `PUBLIC` có lượt xem 48h cao nhất kênh** (`16–20` Shorts tổng cộng) trỏ về `<VIDEO_ID>`.
+   - **Kỷ luật bộ nhớ Chrome (máy trạm 15 GiB)**: Luôn **recycle Chrome (`terminate_by_port` + stagger `3.2s`) sau mỗi `2–3` trang Studio `/edit`** (Long/Short) để tránh phình RAM Polymer gây `Runtime.evaluate` timeout; xác thực lại bằng `oEmbed HTTP 200`, `verify_short_live()` (`has_pill: true`), ảnh chụp trang chủ công khai, và đảm bảo đóng sạch cổng CDP (`ports_still_open: []`).

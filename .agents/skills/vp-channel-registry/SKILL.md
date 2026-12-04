@@ -24,6 +24,6 @@ Zero per-channel skills live in `.agents/skills/`. All **38 physical channels** 
    ```
 
 ## 2. Rollout Waves & Flagship Playbook Quick Links
-- **Wave 0 (`ACTIVE`):** [Sử Kể Lại (`su_ke_lai`)](../../../sys/channels/su_ke_lai/playbook/overview.md) (`heroic_vietnam_epic`, V4 Short + M1-Flex V9.2 Long)
+- **Wave 0 (`ACTIVE`):** [Sử Kể Lại (`su_ke_lai`)](../../../sys/channels/su_ke_lai/playbook/overview.md) (`heroic_vietnam_epic`, V4 Short + V13 `20–25m` 9-Part Modular Epic + V11.5/V12.7 Reborn Long)
 - **Wave 1 (`CANARY` Ready — VN 3D/GIS):** [Bản Đồ Quyền Lực](../../../sys/channels/ban_do_quyen_luc/playbook/overview.md) · [Cơ Thể Kể](../../../sys/channels/co_the_ke/playbook/overview.md) · [Hồ Sơ Kỳ Lạ](../../../sys/channels/ho_so_ky_la/playbook/overview.md) · [Hiểu Tận Gốc (`chanh_niem_ke`)](../../../sys/channels/chanh_niem_ke/playbook/overview.md)
 - **Wave 2–3 (Remaining 15 VN)** & **Wave 4–5 (18 EN Twins):** Promote with `./vp activate <channel_or_wave> --state CANARY|ACTIVE` and clone verified VN Short V4 specs to EN twins via `./vp clone-en`.

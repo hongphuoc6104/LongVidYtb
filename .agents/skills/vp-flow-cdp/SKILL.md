@@ -20,6 +20,7 @@ Orchestrates Google Flow (`flow.google.com`) via CDP across a 39+ profile pool (
 - **Dual-Model Router (`sys/flow_video/scene_map_planner.py`, `motion_library.py`, `chain_planner.py`)**:
   - **Seam Mode (`veo_3_1_lite`, 10 credits flat for 4s/6s/8s @ 720p)**: Start-frame only (`end_frame_path=None`), 70–100w timecoded prompt (`[0-6.5s]` move + `[6.5-8s]` natural masked exit seam: `leaves_wipe`, `dark_opening`, `white_flash`, `dust_smoke_cloud`, `edge_pass`, `final_hold`), stitched with FFmpeg `0.15–0.20s` `xfade=fade` dissolve (`seam_dissolve_sec=0.18`). Mandatory when cast, location, or lighting changes (eliminates face morphing & cuts video credits ~60%).
   - **Frame-Link Mode (`omni_flash` `macaron_cookie`, 12–30c @ 720p)**: `start_end_frames` (`nprQif`), 40–70w prompt. Route ONLY when consecutive scenes share identical cast (or both character-free) AND matching lighting.
+  - **`smart_max_flow` High-ROI Short Mode & 3-Ingredient Lock (`sys/short_engine/flow_stage.py`)**: Animates `100%` of Short beats as `flow_video` by routing Hook/`flow_native`/`frame_link`/Act 4 Climax to `omni_hero` (`macaron_cookie`) and remaining beats to `veo_lite_seam` (`veo_3_1_lite` `10c`), applying up to 3 `character_ids`/`ingredient_refs` (`REF_TYPE_IMAGE=1`) in Stage A and `format_isolated_flow_video_prompt()` separation (`SFX & Ambience: ... No background music.`) in Stage B.
   - **Viewing-Comfort Lock**: `nao_luoi`, `en_lazy_brain`, and `archetype_5_mindful_healing` channels lock to `soft_fade` (`0.24s`) + gentle motion (aggressive flashes/whips blocked).
 - **RPCs**: `ogiZ0b` (image, 1c/0c free, batch 2–4), `nprQif` (`start_end_frames` video), `eb1hJf` (`start_frame` video), `maseQ` (upload frame, 0c), `nzlxg` (credits, 0c), `jwpduf` (poll operation `CAE`, 0c), `jHPbke` (create project, 0c).
 - **Ledger (`~/.config/video-pilot/flow/credits.json`)**: `fcntl.flock` multiprocess store; `select_eligible_profiles()` prioritizes `last_used_at > 0` + highest remaining balance (LRU tie-breaker).
@@ -44,3 +45,5 @@ PYTHONPATH=sys python3 -m flow_cdp.accounts onboard --count 3 --start-port 9270
 ## 4. Progressive Disclosure References
 - **Video Chain Engine (`daisy_chain` / `scene_pairs`, auto-duration, CLI)**: [video-chain-engine.md](references/video-chain-engine.md)
 - **Submission Safety & Journal Integrity**: [submission-safety.md](references/submission-safety.md)
+- **Omni 1.2 Flash Cinema Architecture & Forensic Blueprint**: [vp-omni-flash-cinema](../vp-omni-flash-cinema/SKILL.md)
+- **Character Anchors (`profile_media_ids`) & Flow Native Voice-DNA**: [vp-character-studio](../vp-character-studio/SKILL.md)

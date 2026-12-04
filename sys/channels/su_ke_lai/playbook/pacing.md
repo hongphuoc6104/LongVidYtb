@@ -273,9 +273,9 @@ Permanently locked flagship Long `16:9` pacing, audio, and multi-GPU execution a
    - **Master Loudness Lock**: 5-stem cinema mix (`narration + diegetic_sfx + silence_bed + bgm_tension + room_tone`) mastered to **`-11.0 LUFS / <= -1.0 dBTP` @ `48000Hz` stereo**.
 4. **1.0x Omni 1.2 Flash Variable-Duration Cadence, Character Lock, Anti-AI Gate & 6-GPU Parallel T4 Render**:
    - Route visual pacing across the 3-pillar mix (**`~60%`** `@Yarnhub` Hero-POV moving cinema locked to Stage A0 `character_roster` `reference_media_ids` + **`~22%`** Google Flow Aerial/Split-Waterline Tactical Cinema with seekbar-safe `y <= 0.72*H` RGBA elbow callouts, `0` OpenCV blob maps + **`~18%`** `@LEMMiNO` Zero-Box optical spotlight forensic reveals, `0` rectangles/`0` stripes).
-   - Match each moving clip duration natively via **Omni 1.2 Flash (`macaron_cookie_i2v[_fl]_{4s|6s|8s|10s}`)** at **`1.0x` real-time speed**.
+   - Prioritize **Omni 1.2 Flash (`macaron_cookie` default ahead of `veo_3_1_lite` fallback, `macaron_cookie_i2v[_fl]_{4s|6s|8s|10s}`)** at **`1.0x` real-time speed**.
    - Every moving clip MUST clear programmatic `ANTI_AI_QA_RULES` / `audit_color_continuity()` plus the **6-frame temporal strip `motion-police` audit (`0%, 20%, 40%, 60%, 80%, 95%`)** (zero modern flags on ancient boats, zero plastic CGI/clone crowds, zero floating oars/180° flips) with surgical re-roll or `clean_window_sec` cap.
-   - Render via **`--colab-render-workers 6 --color-grade kodak_2383_anti_ai`** (6 parallel Colab T4 GPUs encoding independent `/dev/shm` `h264_nvenc` Act-chunks with unified Kodak 2383 35mm Lab harmony + fine grain -> lossless local `ffmpeg -f concat -c:v copy -c:a copy` mux -> guaranteed `colab stop`), orchestrated end-to-end in 1 call via **`.agents/skills/vp-production/scripts/wf_reborn_long.py`** (`./vp workflows`).
+   - Render via **`--colab-render-workers <N|auto> --color-grade kodak_2383_anti_ai`** (`resolve_colab_render_workers()` scaling freely across all unique idle Colab T4 GPUs with **zero `<= 6` hard cap**, encoding independent `/dev/shm` `h264_nvenc` Act-chunks with unified Kodak 2383 35mm Lab harmony + fine grain -> lossless local `ffmpeg -f concat -c:v copy -c:a copy` mux -> guaranteed `colab stop`), orchestrated end-to-end in 1 call via **`.agents/skills/vp-production/scripts/wf_reborn_long.py`** (`./vp workflows`).
 
 > **Core Visual & FX Skill:** [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md)
 
@@ -331,3 +331,93 @@ Short topics that prematurely resolve the parent Long's macro-answer (`Topic Can
 - [ ] `short_attach_related_video: true` in channel overview.md
 - [ ] CTA spoken text `<= 22 syllables`, zero banned words (`like/share/subscribe/đăng ký`)
 - [ ] `cta_tone_linter.py` passes (`0` banned CTAs, `bridge <= 22` syl, `close <= 24` syl, combined outro `<= 38` syl) AND V12.6 editorial/QA verifier confirms zero macro-answer cannibalization of the parent Long
+
+---
+
+## 11. Dual-Mode AI Historical Docudrama Pacing: Multi-Role Cold-Open (`0–20s`), Compress-then-Explode & `pure_ai_film` vs `hybrid_85_15`
+
+Extends V11.5 Reborn pacing (`sys/fx_warehouse/reborn_long_cinema.py`, `VALID_STYLE_MODES = ("v11_5_reborn", "pure_ai_film", "hybrid_85_15")`) to pair cinematic *Hồn Thiêng Sử Việt* docudrama tension curves with `@SuKeLaiVN` TV/Desktop analytical retention:
+
+### 11.1 Multi-Role Docudrama Cold-Open (`0–20s`) & Dual-Source Voice Contract
+1. **`0.0s–2.8s` Diegetic Foley Lead-In**: River storm, wooden hull creak, and distant war-drum impacts before the first spoken word.
+2. **`2.8s–14.0s` In-Character Multi-Role Exchange (`flow_native` — Google Flow Synchronized Character Dialogue)**:
+   - Alternate urgent field voices (`scout_messenger`, `commander_field`, `imperial_edict`, optional `enemy_subtitled` with bottom-center white black-stroked zero-box `subtitle_vi`) via `resolve_beat_dialogue_source()` + `build_flow_character_dialogue_prompt()`.
+   - **Dual-Source Voice Contract**: Google Flow generates ALL in-scene character speech (`dialogue_source="flow_native"`, `no_talking_prompt_guard=False`, `keep_veo_audio=True`, `omit_omnivoice_tts=True`), calibrated via Stage A0 `reference_media_ids` + `CharacterAnchorSpec.voice_dna_lock` (or `DEFAULT_FLOW_CHARACTER_VOICE_PRESETS`) and shaped by `build_speaker_role_audio_filter(speaker_role)`.
+   - Prefer `over_the_shoulder`, `frame_within_frame`, `1st_person_pov`, and `macro_prop` framing while keeping lips moving in exact natural sync with realistic diegetic acoustics (`zero background music`).
+3. **`14.0s–20.0s` Narrator Entry (`omnivoice_narrator` — Colab OmniVoice `VietNarrator_su_ke_lai` 1.30x)**:
+   - Colab OmniVoice (`VietNarrator_su_ke_lai`) synthesizes **ONLY** external `narrator` beats (`dialogue_source="omnivoice_narrator"`, `no_talking_prompt_guard=True` enforcing `"mouth closed, zero speech, no talking"`, `keep_veo_audio=True`), locking the historical paradox at `4.2–4.5 syl/s` (`omni_speed=1.12` + `atempo=1.14..1.16`, banning `atempo < 1.08`). Silence drops (`is_silence_drop=True`) resolve to `"silence"` (`no_talking_prompt_guard=True`, `omit_omnivoice_tts=True`).
+
+### 11.2 Compress-then-Explode Pacing Curve (`plan_compress_then_explode_pacing` / `validate_compress_then_explode_pacing`)
+Replace uniform cutting speed with high-contrast temporal compression followed by explosive battle payoff:
+
+| Pacing Phase (`BeatSpec.pacing_phase`) | Target Shot Duration | Engine Validation Bounds | Dramatic & Acoustic Function |
+| :--- | :--- | :--- | :--- |
+| **`cold_open` (`0–20s`)** | `3.0s–4.5s` | Multi-role hook | Fast spatial/role shifts introducing stakes without greetings |
+| **`compression` (Pre-Ambush Setup)** | **`7.5s–8.9s`** | `COMPRESSION_CUT_RANGE_SEC = (7.0, 9.0)` | Slow lingering tension holds (stake planting, decoy prow gliding in mist, tide ticking, fleet entering chokepoint) |
+| **`silence_drop` (Pre-Impact Vacuum)** | **`0.85s`** | `0.3s–2.2s` (`is_silence_drop=True`) | Total vocal silence vacuum + single heartbeat / drum / water-lap foley drop right before the trap snaps |
+| **`climax_explode` (Battle Climax)** | **`3.5s–4.5s`** | `CLIMAX_EXPLODE_CUT_RANGE_SEC = (3.5, 4.6)` | Rapid multi-angle `1st_person_pov`, `macro_prop`, hull impact, fire-raft (`#F49845` vs `#161714`), `>= 1.35x` compression-to-climax ratio |
+| **`resolution` (Verdict & Debate)** | `5.0s–6.8s` | Breathing aftermath | Heroic strategic verdict + 2-choice debate closing question (never *"like/share/subscribe"*) |
+
+### 11.3 Dual-Mode Runtime & Audio Allocation (`pure_ai_film` vs `hybrid_85_15`)
+- **Shared Soundstage & Compute Lock**: Both modes master the 5-stem mix (`narration + diegetic_sfx + silence_bed + bgm_tension + room_tone` + `speaker_role` EQ presets) to **`-11.0 LUFS / <= -1.0 dBTP @ 48000Hz` stereo**, prioritize **Omni 1.2 Flash (`macaron_cookie` primary ahead of `veo_3_1_lite` fallback)** at `1.0x` cadence (`macaron_cookie_i2v[_fl]_{4s|6s|8s|10s}`), and scale Multi-T4 chunk rendering via `resolve_colab_render_workers()` across all unique idle Colab accounts (zero `<= 6` cap).
+- **`--style-mode pure_ai_film` (Phương án 1)**: `100%` runtime in diegetic cinema (`moving_cinema` + `macro_parallax_still`, `0%` non-diegetic maps or quote plates).
+- **`--style-mode hybrid_85_15` (Phương án 2)**: **`80%–88%` (`85%` target)** docudrama cinema + **`12%–20%` (`15%` target)** strategic clarity beats (`spatial_terrain_ops` WGS84 shaded-relief war-map with `75%` peripheral dark spotlight vignette entered via `0.55s` `map_camera_zoom_match` + `forensic_evidence_reveal` Zero-Box `#FFF5D6` *Đại Việt Sử Ký Toàn Thư* chronicle spotlight).
+
+
+---
+
+## 12. V13.0 Nhịp Dựng Sử Thi 20–25 Phút, Đan Xen `Slice A / Slice B` 10s Oner, Giữ Phụ Âm Cuối Tiếng Việt & 5 Pha Kích Nổ Studio (`su_ke_lai_v13_epic_20m_flagship`)
+
+Chuẩn hóa nhịp dựng hậu kỳ và luồng xuất bản kích nổ cho mọi tập Long Flagship `20m–25m` đa chủ đề (xem chi tiết SOP tại [epic-20m-modular-docudrama-sop.md](../../../../.agents/skills/vp-omni-flash-cinema/references/epic-20m-modular-docudrama-sop.md)):
+
+1. **Nhịp Cold-Open Trailer (`0–65s`, `P1_H01..H14`)**:
+   - Đánh `act4_climax` ngay giây `0.0`: ghép `12–14` đại cảnh đa Wave (`3.5s–7.9s`), xen `flow_native` khẩu lệnh địch/ta có `subtitle_vi` Zero-Box, chốt bằng tiếng hô đồng thanh (`crowd_doubler=True`) và tuyên ngôn độc lập, kết thúc bằng **`fade_black` `0.65s`** sang thẻ `CHƯƠNG I`.
+2. **Quy Tắc Đan Xen `10s` Multi-Beat Oner (`Slice A / Slice B`) & Trần Quota Flow**:
+   - Giữ `<= 50` clip `Omni 1.2 Flash` mới/Wave (`<= 55` clips / 60 phút).
+   - Mỗi clip `10s` cắt thành `Slice A (0.12..4.96s)` và `Slice B (5.08..9.96s)`; **cấm tuyệt đối đặt 2 shot liền kề từ cùng 1 `clip_id`** — phải xen ít nhất 1 clip khác ở giữa (`A -> other -> B`).
+3. **Bản Vá Giữ Phụ Âm Cuối Tiếng Việt (`soft_coda`) & Anti-Gong Gate (`2.2k–8kHz`)**:
+   - `_trim_silence` trên Colab quét thêm phần đuôi nhẹ `soft_coda` (`+240ms` ở ngưỡng `0.0018`) với `trail_ms=165` để giữ trọn phụ âm/vần đóng tiếng Việt.
+   - Kiểm định Whisper ASR bắt buộc kiểm tra `_strip_acc(asr_w[-1]) != _strip_acc(exp_w[-1])` (`final_word_clipped`), kết hợp cổng `2.2k–8kHz` (Anti-Gong Gate) và chuẩn hóa từng Part đạt **`-11.0 LUFS / <= -1.0 dBTP` @ `48000Hz` stereo**.
+4. **Xuất 9 Phần Độc Lập (`parts/part_01..09_<slug>.mp4`) & Sửa Phẫu Thuật `--only-parts`**:
+   - Khóa `overhang_frames == 0` ở mọi ranh giới giữa 9 phần (`fade_black` hoặc `hard_cut`), duy trì `video/<job_id>/parts/part_lock_manifest.json` (`sha256`, `locked`).
+   - Khi sửa trailer, thẻ chương, hoặc intro nhân vật, khóa các phần đạt chuẩn, chỉ render lại `--only-parts` bị ảnh hưởng trên Colab T4 `h264_nvenc`, kiểm chứng `sha256` bất biến trên phần khóa, rồi ghép lossless `ffmpeg -f concat -safe 0 -c:v copy -c:a copy` trong `< 5s`.
+5. **Quy Trình 5 Pha Chống Flop Trên `@SuKeLaiVN` (`profile_5`, Cổng `9226`, Recycle Chrome Mỗi `2–3` Trang `/edit`)**:
+   - Thực thi đúng `Pha 6B` trong [new-episode-checklist.md](../../../../.agents/skills/vp-production/references/new-episode-checklist.md): (1) Dọn lịch `+/- 72h` & hẹn Bait Short `07:00` sáng hôm sau -> (2) Khử từ nhạy cảm & bật **`#ab-test-button` 3-way `Tiêu đề và hình thu nhỏ`** (+ bấm `#save`; tuyệt đối không tự bấm `Kháng nghị` Content ID nhạc nền thông thường) -> (3) `UNLISTED` bản Long cũ trùng chủ đề & bắc cầu `4–5` Top Long `PUBLIC` -> (4) Ghim kép `#spotlight-trailer-video` & `#spotlight-featured-video` trên `/editing/hometab` + đăng Poll 4 phương án -> (5) Dẫn dòng `16–20` Top `PUBLIC` Shorts (`Related Video`), **recycle Chrome (`terminate_by_port(9226)` + stagger `3.2s`) sau mỗi `2–3` trang `/edit`**, và kiểm chứng `oEmbed HTTP 200` + `has_pill: true` + `ports_still_open: []`.
+
+
+---
+
+## 13. V14.0 Nhịp Giọng `dramatic_brake`, `rubberband`, `soft_coda` & Spectral Mix Shorts (`su_ke_lai_short_v14_all_in_max_flow`)
+
+1. **Nhịp Giọng Biến Thiên Chống Đều Giọng (`voice_prosody.py`)**:
+   - Áp dụng alias `punchy_hook` / `climax_surge` -> `climax_heroic` (`+2.2 dB`), thêm `dramatic_brake` (`0.96x`, `gap_after_sec=0.48s`) cho câu đinh `<= 7` từ và `campfire_intrigue` (`0.98x`, `-1.6 dB`) cho mở đầu gợi tò mò.
+2. **Chuẩn Tổng Hợp & Xử Lý Sóng Âm (`audio_epic.py` + `neural_soundstage_v5.py`)**:
+   - Bảo toàn dấu phẩy ngắt hơi từ `...`/`—` trong `clean_tts_text()`.
+   - Khóa `_trim_silence()` giữ nguyên phụ âm cuối (`threshold=0.0038`, `soft_coda +240ms @ 0.0018`, `trail_ms=140, fade_ms=28`).
+   - Bật `class_temperature=0.28`, `guidance_scale=2.4` (+ `mood_references` theo `delivery_mode` nếu `profile.json` có).
+   - Xử lý tốc độ bằng **`rubberband` (formant preserved) + `deesser`** (fallback `atempo`), kết hợp `_apply_spectral_sidechain_duck()` (`300–3600Hz`) và `apply_anti_gong_spectral_guard()` (`2.2k–8kHz`) cho toàn bộ Short.
+
+
+---
+
+## 14. V15.0 Flow Multi-Voice Dialogue, Battle-Cry Roars & 5-Layer BGM/SFX Soundstage (`vp-flow-short-cinema`)
+
+Chuẩn âm thanh Shorts điện ảnh đa lớp `V15.0` ([vp-flow-short-cinema](../../../../.agents/skills/vp-flow-short-cinema/SKILL.md)):
+
+1. **Cho Phép Hội Thoại & Tiếng Hô Xung Phong Thật Từ Google Flow (`no_talking_prompt_guard=False` Từng Beat)**:
+   - `ScenePairSpec.no_talking_prompt_guard` điều khiển độc lập từng beat:
+     - **`flow_dialogue` / `flow_conversation`**: Tướng/sứ giả nói khẩu lệnh lịch sử bằng tiếng Việt (`pre_foley_lead_sec` `1.6s–2.3s`), trộn mức **`hero_foreground` (`-2.5 dB` + Presence EQ `2.2kHz`)** khi `VietNarrator_su_ke_lai` nhường nhịp, kèm `in_scene_subtitle` vàng/hổ phách khớp miệng.
+     - **`flow_battle_cry`**: Quân sĩ đồng thanh gầm vang tiếng xung phong/hò kéo đất (*"XUNG PHONG!"*, *"HÒ DÔ!"*), trộn mức **`battle_roar` (`-4.0 dB`)**.
+     - **`flow_diegetic_bed` (narrator beats)**: Giữ `no_talking_prompt_guard=True`, chỉ thu âm trường chiến địa 48kHz (`_apply_foley_speech_formant_bloom()`).
+2. **Hòa Âm 5 Lớp `v15_flow_cinema_soundstage`**:
+   - Nhạc nền 3 hồi mở dải ấm **`11,000 Hz`** ở mức **`-12.8 dB`** (không bị ép `-4 dB` tĩnh khi có foley lớn), chỉ nén dải trung bằng `_apply_spectral_sidechain_duck(speech_mid_duck_db=-7.5, sub_duck_db=-2.0)` khi giọng đọc lên tiếng, kết hợp `sfx_cues` chiến trường (`v5_sword_steel_unsheathe.wav`, `taiko_war_drum.wav`, `v5_crossbow_arrow_volley.wav`, `v5_fire_siege_roar.wav`) qua `apply_anti_gong_spectral_guard()` đạt **`-11.0 LUFS / <= -1.0 dBTP`**.
+
+---
+
+## 15. V16.0 Khóa Nhịp `atempo <= 1.16`, `solemn_oath`, Giao Hưởng CC0 4 Hồi & Triệt Chiêng `520–8000Hz` (`su_ke_lai_v16_goosebump_flow_short_cinema`)
+
+Bản nâng cấp chốt chuẩn sản xuất Short `9:16` mới từ **2026-12-04** (`./vp scaffold-short --channel su_ke_lai --mode flow_cinema`):
+
+1. **Hook `B00` `0.05s`, Chống Đọc Vội & Khí Phách Lời Thề**: Khóa cứng `B00` ở `pre_foley_lead_sec=0.0` (`flow_diegetic_bed`) để giọng `VietNarrator_su_ke_lai` mở ngay `0.05s`, dời toàn bộ thoại/hô Flow về **`B01+`** (`B01, B02, B04, B08, B09, B12, B13`); khóa `max_beat_duration_sec=8.5`, `max_atempo_cap=1.16` (thay trần `5.65s` / `1.38x` cũ), bổ sung `solemn_oath` (`omni_speed=0.98`, `atempo=1.04`, `gap_after_sec=0.44s`, `+1.8 dB`) và `>= 5` dấu thở `[pause:450–600ms]`.
+2. **Nhạc Nền Gốc Không Bản Quyền 4 Hồi & Bùng Nổ Hồi 4**: Bắt buộc `orchestra_source="v5_original_royalty_free"` (nhạc gốc MusicGen V5 nội bộ + trống/kèn thủ tục, **cấm tuyệt đối nhạc FreePD/CC0 bên thứ ba như Rafael Krux để tránh Content ID**; `pause_level_db=-8.2`, `climax_boost_db=3.8` cho `4` beat cao trào `B12..B15`, `pause_swell_boost_db=2.4`), Vocal Sidechain tham chiếu cả `voice_buf` lẫn vùng thoại/hô vang Flow (`voice_buf + 0.70 * amb_buf * fg_speech_env`), kèm `_apply_crowd_chorus_doubler()` dày hóa tiếng hô `flow_battle_cry` (`-2.8 dB`).
+3. **Chính Sách Không Chiêng (`520–8000Hz`) & Lịch Đăng `Lên lịch` Chống Flop**: Cấm `"gong"`/`"bell"` trong prompt Flow, `braaam_horn_low.wav` và các whoosh tổng hợp (`disable_synth_cut_whooshes=true`, `organic_sfx_only=true`); lọc cộng hưởng 2 dải **`520–2200Hz` + `2200–8000Hz`** giữ crest `< 45` trên thành phẩm **`-11.0 LUFS / <= -1.0 dBTP`**; luôn tải lên trước `>= 2–3h` ở chế độ **`Lên lịch`** (`07:00` / `19:00`, tối đa `2` Short/ngày cách nhau `>= 10h`) để `2K VP9` xong trước khi nổ Seed Test.

@@ -19,7 +19,7 @@ Read `PLAYBOOK.md` and the domain `SKILL.md` before acting. Precedence: `AGENTS.
 - Visual `1.7.0 handdrawn_2d_explainer`: 1 stickman + 1 metaphor, ≥60% negative space, hand-lettering ≤10% height on ≤35% beats; gate: `sys/visual_pacing.py`. Verify real MP4 (`ffprobe` + frames) & WAV.
 
 ## 4. Execution, Code & Git (`vp-engineering`)
-- Modes: Auto · Review (`outline -> dialogue -> audio -> images -> video`) · Stop & Handoff.
+- Modes: Auto · Review (`outline -> dialogue -> audio -> images -> video`) · Stop & Handoff · Long-form `>=3m` outputs modular `.agents/rules/modular-part-review.md` (`parts/part_01..0N.mp4` + `--only-parts` surgical repair).
 - Jobs >30s: worker arms `schedule(DurationSeconds=45, TimerCondition="any")`; stop failover after 2 `COLAB_EXEC_UNCONFIRMED`.
 - Bugs: reproduce → root cause → fix → verify E2E → `PLAYBOOK.md` (6 fields, ≤200 lines). Gate: `./pipeline run`.
 - Layout: engine `sys/`, runs `sys/runs/<job>/`, output `video/<job>/`, one-off scripts `sys/scratch/`. Stage explicit files; obey `.githooks/pre-commit`. Reply in concise Vietnamese; code/commits in English.

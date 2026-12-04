@@ -38,6 +38,35 @@ Codified from the user-approved pilot (`vn_su_ke_lai_reborn_pilot`), full 10m09s
 
 ---
 
+## 0B. Dual-Mode AI Historical Docudrama Upgrade (`pure_ai_film` [Phương án 1] & `hybrid_85_15` [Phương án 2])
+
+Built on top of V11.5 Reborn (`sys/fx_warehouse/reborn_long_cinema.py`, `sys/tools/produce_reborn_long_pilot.py`, `VALID_STYLE_MODES = ("v11_5_reborn", "pure_ai_film", "hybrid_85_15")`), `su_ke_lai` supports two explicit docudrama production modes driven by empirical forensics from *Hồn Thiêng Sử Việt* (`Gh8rG9Bix9A` `193K` views & `gqrvfaRUOGY` *Bạch Đằng 938* `3.41M` views):
+
+### 0B.1 Multi-Role Docudrama Cold-Open (`0–20s`) & Anti-Lip-Sync Dialogue Rule
+- **Foley Lead-In + In-Character Cold-Open (`0–20s`)**: Open with `2.5–3.2s` diegetic environmental foley (river wind, war drums, wooden hull creak) followed immediately by urgent in-character scout/commander dialogue BEFORE the narrator enters (`VietNarrator_su_ke_lai`).
+- **5 Acoustic `speaker_role` Presets (`BeatSpec.speaker_role` + `build_speaker_role_audio_filter()`)**:
+  - `scout_messenger`: Urgent mid-band watchtower/courier radio-clarity (`highpass=f=260, equalizer=f=1800...`, e.g., Đại Việt lookout reporting enemy sails).
+  - `commander_field`: Resonant open-air battlefield command presence (e.g., Ngô Quyền ordering decoy boats over submerged stakes).
+  - `imperial_edict`: Solemn throne-hall / proclamation acoustic echo.
+  - `enemy_subtitled`: Recessed foreign antagonist command paired with mandatory `subtitle_vi` rendered bottom-center in white black-stroked zero-box typography (`_render_enemy_subtitle_overlay_png()`, `0` rectangles).
+  - `narrator`: Studio baritone `VietNarrator_su_ke_lai` (`1.30x`) picking up the historical paradox once the `0–20s` cold-open hooks the viewer.
+- **Ban on Lip-Sync Front Close-Ups**: Never ask Flow/Veo AI characters to lip-sync extended dialogue in frontal close-ups (exposes waxy AI mouths and weapon-warping). Deliver all in-character spoken lines over **`over_the_shoulder` (OTS)**, **`frame_within_frame`** (helmet/visor, reed bank, timber embrasure), or **`macro_prop`** cutaways (hands gripping spear/oar, ironwood stake tips, dispatch seal).
+
+### 0B.2 Side-by-Side Story & Beat Architecture (`--style-mode pure_ai_film` vs `--style-mode hybrid_85_15`)
+
+| Contract Element | `--style-mode pure_ai_film` *(Phương án 1)* | `--style-mode hybrid_85_15` *(Phương án 2)* |
+| :--- | :--- | :--- |
+| **Runtime Mix** | **`100%` diegetic cinema** (`moving_cinema` + optional `macro_parallax_still`). `spatial_terrain_ops` and `forensic_evidence_reveal` are strictly forbidden by `_validate_pure_ai_film_choreography()`. | **`80%–88%` (`85%` target) docudrama cinema** + **`12%–20%` (`15%` target; `>= 2` pilot / `>= 3` full beats)** strategic clarity (`spatial_terrain_ops` + `forensic_evidence_reveal`). |
+| **Strategic Maps** | **Diegetic only**: physical parchment/silk maps held by generals or spread on a war-council table inside a 3D `council_blocking` / `macro_prop` shot. | **WGS84 Shaded-Relief War-Map (`spatial_terrain_ops`)**: true-geography `gis_map_baker.py` relief (`HOÀNG SA` & `TRƯỜNG SA` on regional maps) with **`75%` peripheral dark spotlight vignette** (`peripheral_vignette_darkness = 0.75`), `>= 64px`/`68px` labels, entered via `map_camera_zoom_match` (`0.55s`). |
+| **Chronicle Proof & Mechanics** | Conveyed through voiceover + physical artifacts/action only (zero digital quote plates or cross-sections). | **Zero-Box Primary-Chronicle Spotlight (`forensic_evidence_reveal`)**: verbatim quote from *Đại Việt Sử Ký Toàn Thư* / *Hoàng Lê Nhất Thống Chí* in **`#FFF5D6`** ivory-gold serif (`chronicle_source`, `0` rectangular boxes, `0` left stripes) + mechanical cross-sections (e.g., high-tide concealment vs ebb-tide ironwood stake trap). |
+| **Shared Narrative Engine** | Multi-role cold-open (`0–20s`) + 6-Group POV/Macro choreography (`1st_person_pov >= 18%`, `macro_prop >= 15%`) + Compress-then-Explode pacing (`7.5s–8.9s` → `0.85s` → `3.5s–4.5s`) + `#HEX` 60-30-10 tonal contrast (`#131311`/`#3D3A34` shadows + `#D1DBDF` overcast/mist highlights + `<10% #F49845` fire/amber accents) + 2-choice debate closing question. | Identical docudrama narrative engine, adding the `15%` WGS84 war-map & Zero-Box `#FFF5D6` *Đại Việt Sử Ký Toàn Thư* clarity layer so `73.8%` TV/Desktop viewers grasp terrain, tides, and primary-source authority in seconds. |
+
+### 0B.3 Ancient-Era Grounding & Character Separation Lock (938 AD Benchmark Guardrails)
+- **Strict Character & Thumbnail Separation**: Anchor distinct silhouette, armor, and cloak colors via `character_roster` + Stage A0 `--stage anchors` (e.g., **Ngô Quyền** in crimson-red cloak + brown/iron lamellar scale armor + domed finial helmet vs **Lưu Hoằng Tháo** in golden-brown cloak + silver-grey embossed brigandine). Never swap antagonist and hero visuals on thumbnails.
+- **Vessel & Prop Period Lock**: Prompt explicitly for 10th-century East Asian **battened bamboo-sail war-junks (`lâu thuyền`)** and flat-bottomed river galleys; strictly ban European multi-masted galleons with cannon gunports, modern TV logos (`VTTV`), modern concrete temples, and modern red-yellow-star flags (`cờ đỏ sao vàng`).
+
+---
+
 ## Legacy Companion Reference: V4 (`V9.1`) Gold Standard & V9.2 `M1-Flex` Turnkey Engine (`su_ke_lai_long_v9_1_m1_v4_gold_standard` & `su_ke_lai_long_v9_2_m1_flex_engine`)
 
 Permanently locked, user-approved production architecture, NotebookLM 3-Vault deep-extraction protocol, **Mẫu M1 V4 (`V9.1`) Minimalist IMAX `2.39:1` Gold Standard**, and **V9.2 Parameterized `M1-Flex` Turnkey Engine (`sys/tools/produce_su_ke_lai_long_m1.py` — "Tựa Tựa Khuôn, Không Phải Y Đúc")** specification for **Sử Kể Lại** (`su_ke_lai`, `@SuKeLaiVN`) flagship **`9–15` minute (`540s–900s`, sweet spot `~10–12m`, `6–12` Chapters [default `10`], `60–120` beats [default `100`])** Long `16:9` military-history documentaries.
@@ -388,3 +417,64 @@ PYTHONPATH=sys sys/.venv/bin/python sys/tools/produce_su_ke_lai_long_m1.py \
 
 
 > **Core Visual & FX Skill:** [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md)
+
+
+---
+
+## 8. V13.0 Khuôn Kịch Bản Sử Thi 20–25 Phút Đa Chủ Đề (`su_ke_lai_v13_epic_20m_flagship`): Trailer Hào Kiệt, Khung 9 Phần & 4 Đỉnh Cảm Xúc
+
+Áp dụng cho mọi tập Long Flagship `20m–25m` (`~230–260` shots) của bất kỳ chiến dịch/chủ đề lịch sử mới nào trên `su_ke_lai` (xem SOP tổng quát [epic-20m-modular-docudrama-sop.md](../../../../.agents/skills/vp-omni-flash-cinema/references/epic-20m-modular-docudrama-sop.md)):
+
+### 8.1 Khung 9 Phần Tổng Quát (`3 Waves × 3 Parts`) Tái Sử Dụng Cho Mọi Chủ Đề
+| Wave / Part | Nhịp Kịch Bản Chuẩn Cho Mọi Chiến Dịch | Mục Tiêu Cảm Xúc & Độ Dữ |
+|---|---|---|
+| **Wave 1 · Part 1** | **Heroic Cold-Open Trailer (`0–65s`, `P1_H01..H14`)** + `CHƯƠNG I`: Biến loạn nội bộ / giặc ngoại xâm áp biên | Kéo người xem vào tâm bão ngay giây đầu (`act4_climax` + lời thề chủ tướng + tiếng hô vạn quân `crowd_doubler`) |
+| **Wave 1 · Part 2** | Đế chế địch điều đại quân, kiêu ngạo chủ quan & mưu thần địch can gián bị gạt bỏ | Dựng thế chênh lệch áp đảo & sự trả giá tất yếu của địch |
+| **Wave 1 · Part 3** | Chủ tướng ta tụ nghĩa, dập tắt nội ứng/phản loạn & hành quân thần tốc chiếm điểm tựa | Bật nhịp phản công chủ động, giới thiệu các tướng lĩnh đồng hành (`CHAR_INTROS`) |
+| **Wave 2 · Part 4** | `CHƯƠNG II`: Thám sát địa hình / thủy triều / ải hiểm + **hào trưởng/dân gian góp kế bản địa** | Gắn kết trí tuệ dân gian và địa lợi Đại Việt |
+| **Wave 2 · Part 5** | Đêm ngày dựng trận địa bí mật (đóng cọc/đào hào/vận tượng/tiến quân bí mật) chạy đua thời gian | Tăng áp lực cơ học (`macro_prop` lao động, rèn sắt, buộc dây, dầm sương gió) |
+| **Wave 2 · Part 6** | Đại quân địch lọt vào nút thắt tử địa (`7.5s–8.9s` nén căng thẳng trước giờ G) | Đẩy nhịp hồi hộp lên đỉnh trước `silence_drop` |
+| **Wave 3 · Part 7** | **Đội tiên phong / cảm tử nhử địch (`Anh dũng`)** + `0.85s` nín thở + bẫy tử địa kích hoạt | Bùng nổ giải phóng dồn nén (`climax_explode`) |
+| **Wave 3 · Part 8** | **Tổng phản công giáp lá cà (`Chiến đấu nổi da gà`)** + chủ tướng địch trả giá | Cận chiến `1st_person_pov`, biển lửa/vỡ đội hình, âm thanh 4 lớp rền vang |
+| **Wave 3 · Part 9** | **Tín vật người lính ở lại (`Bi tráng`)** + **Xưng Vương / Khẳng định chủ quyền (`Tự hào dân tộc`)** + Tranh luận `(A)/(B)` | Dư âm tự hào ngàn năm + mồi bình luận giữ chân ở 100% cuối video |
+
+### 8.2 Phân Định Chính Sử (`fact_vault.json`) Và Tình Tiết Cảm Xúc Nhân Vật Vô Danh
+- **Chính sử bất di bất dịch**: Tên vua/chủ tướng/danh tướng/mưu thần, chức tước, quan hệ thân thế (*con trai, con rể, bộ tướng*), năm tháng, quy mô, địa danh và kết cục chiến dịch phải đúng `100%` `fact_vault.json` (`0` bịa đặt nhân vật lịch sử mới, `0` rò rỉ `report_only_claims`).
+- **4 Đỉnh Cảm Xúc qua Nhân Vật Vô Danh Đại Diện** (được phép khắc họa vi mô ở Wave 2–3 để xóa sự khô khan):
+  1. **`Bi tráng`**: Tín vật chia ly (*lá thẻ tre người ở lại*, khăn tang trắng, nắm cơm cuối), lão quân/người lái đò trúng tên vẫn ghì chặt bánh lái không lùi bước.
+  2. **`Anh dũng`**: Đội thuyền nhẹ khiêu chiến/hỏa thuyền lao thẳng vào đội hình đại hạm địch giữa mưa tên.
+  3. **`Chiến đấu nổi da gà`**: Khoảng lặng `0.85s` -> trống lệnh -> tiếng hô đồng thanh (`crowd_doubler=True`) -> va chạm cận chiến tức thì.
+  4. **`Tự hào dân tộc`**: Bình minh tri ân người nằm xuống -> lời thề độc lập tự chủ vang vọng tại kinh đô/cổ thành.
+
+### 8.3 Công Thức Tiêu Đề A/B & Bảng Khử Từ Nhạy Cảm Thu Nhập (Ad-Safe Historical Copy)
+- **3 Biến Thể Tiêu Đề A/B (`<= 55` ký tự, kết thúc `?`, `0` từ trùng chữ trên thumbnail)**:
+  1. **Góc Cơ Chế Chiến Lược**: *"Vì Sao [Vũ Khí/Địa Lợi] [Chủ Tướng] [Kết Quả Lịch Sử]?"*
+  2. **Góc Vật Lý / Thiên Thời**: *"Vì Sao [Thiên Thời/Địa Hình] Nghiền Nát [Đại Quân Địch]?"*
+  3. **Góc Tâm Lý Nghịch Lý**: *"Biết Trước Có Phục Binh, Sao [Tướng Địch] Vẫn Thua?"*
+- **Khử từ nhạy cảm trong Title/Description/Chapters**: Luôn thay `"cảm tử"` -> `"khiêu chiến"`, `"xé xác/xé toạc"` -> `"khóa chặt/nhấn chìm"`, `"tử trận/vong mạng"` -> `"đại bại/kết cục"`, `"máu nhuộm"` -> `"lửa khói/chìm xuống"` để tránh nhãn hạn chế quảng cáo vàng (`Có thể bị hạn chế thu nhập`) nhưng giữ nguyên khí chất điện ảnh trong lời thoại/hình ảnh.
+
+
+---
+
+## 9. V14.0 Kể Chuyện Răng Cưa Chống Đọc Suông & Thoại Gốc Trên Shorts (`su_ke_lai_short_v14_all_in_max_flow`)
+
+1. **4 Luật Chống Kể Chuyện Suông (`sys/short_engine/storytelling_gate.py`)**:
+   - **Luật 1 (In-Media-Res Hook)**: Cấm `B00` mở đầu bằng *"Vào năm..."*, *"Trong lịch sử..."*; đâm thẳng vào thế ngàn cân treo sợi tóc (`<= 16–18` âm tiết, zero `[pause:...]`).
+   - **Luật 2 (Sawtooth Sentence Music)**: Cấm viết mọi câu đều tăm tắp `15–18` chữ; trộn cụm câu dồn nén (`22–28` chữ) rồi chặt phanh bằng câu đinh **`<= 7` từ** (*"Ông đã lầm."*, *"Cả hạm đội sập bẫy."*) với `stddev_words >= 2.6`.
+   - **Luật 3 (Causal But/Therefore)**: Cấm kể nối tiếp bằng *"Sau đó / Tiếp theo / Và rồi"*; mọi nhịp phải gài xoay trục *"Nhưng / Thế nhưng / Chính vì vậy / Trớ trêu"*.
+   - **Luật 4 (Prosody Modulation Contrast)**: Bắt buộc `>= 3` `delivery_mode` khác nhau (`punchy_hook`/`climax_heroic`, `campfire_intrigue`/`tense_whisper`, **`dramatic_brake`** `0.96x`, `reflective_lesson`).
+2. **Tùy chọn `B00` hoặc Cao Trào Thoại Gốc `flow_native`**: Khi dùng `dialogue_source: "flow_native"`, `character_bible.py` tự gán `CLEAN_35MM_FLOW_DIALOGUE_TAIL` và `audio_epic.py` trích tiếng nhân vật thật khớp môi bằng `extract_flow_native_beat_speech()`.
+
+---
+
+## 10. V16.0 Kịch Bản 19 Beat 5 Hồi Nổi Da Gà (`su_ke_lai_v16_goosebump_flow_short_cinema`)
+
+Chuẩn kịch bản Short chính thức từ **2026-12-04** (thay thế lịch V4/V12 cũ; xem [vp-flow-short-cinema](../../../../.agents/skills/vp-flow-short-cinema/SKILL.md)):
+
+1. **Cấu Trúc 19 Beat / 5 Hồi (`~125–150s`, không vội chữ)**:
+   - **Hồi 1 (`B00–B03`)**: Hook nghịch lý trận địa (`B00 <= 16` từ, thoại tướng sĩ `flow_dialogue`), thiết lập tương quan lực lượng + lời thề xuất quân (`B02`, giọng `solemn_oath` `1.04x`).
+   - **Hồi 2 (`B04–B06`)**: Thế bế tắc thật sự (tâm lý địch chủ quan ở `B04` `flow_dialogue`, mưa đêm & đếm ngược thời gian, `[pause:500ms]`).
+   - **Hồi 3 (`B07–B11`)**: `dramatic_brake` (`B07`) → Lệnh đổi thế cờ (`B08` `flow_dialogue`, `solemn_oath`) → Biển người đồng thanh hợp lực (`B09` `flow_battle_cry` + chorus doubler) → **`B11` `silence_vacuum` (`[pause:550ms]` + nhịp tim)**.
+   - **Hồi 4 Cao Trào 4 Beat (`B12–B15`)**: Mở đầu bình minh phá thành (`B12` `flow_battle_cry`) → Đợt xung phong phá tuyến (`B13` `flow_battle_cry`) → Xé toạc cửa thành & đảo chiều cục diện (`B14–B15`) trên nền cao trào giao hưởng CC0 **`+3.8 dB`** + trống trận hữu cơ (`0` chiêng kim loại).
+   - **Hồi 5 Đúc Kết & Tranh Luận (`B16–B18`)**: Lời bình hào khí (`B16` `solemn_oath`, `[pause:450ms]`) → Câu hỏi phán xét `(A)/(B)` (`B17`, gương mặt bình luận ghim `@SuKeLaiVN`) → Cầu nối gọn về kênh (`B18`).
+2. **Định Nghĩa SFX & Kiểm Định Tiền Stage B**: Cấm tuyệt đối nhắc `"gong"`, `"bell"`, `"chime"` hoặc `braaam_horn_low.wav`; kiểm tra `audit_short_storytelling_cadence()` + `validate_flow_short_cinema.py` + `validate_v4_short_spec()` đạt `0` lỗi trước khi sinh video.

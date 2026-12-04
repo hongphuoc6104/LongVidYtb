@@ -141,3 +141,94 @@ Active Long `16:9` visual standard (`1920x1080@30fps`, `REBORN_PIPELINE_VERSION 
      - **Broken Action & Maritime Physics**: Zero deformed hands/gestures, detached mallets/weapons, floating oars, dry-deck hull waterfalls, 180° instant hull flips, opposite-wind sails, or modern bridges/ships/text.
      - **Cross-Shot Color Continuity**: Zero ungraded Lab ΔE luminance/chroma jumps between adjacent cuts.
    - **Enforcement**: Failing clips MUST trigger an immediate surgical re-roll (or `clean_window_sec` trim cap when only the trailing tail degrades) recorded in `motion_audit*.json` before 6-GPU Colab T4 `h264_nvenc` render. Zero unaudited AI clips are allowed in master MP4 output.
+
+## 11. Dual-Mode AI Historical Docudrama Visuals: 6-Group Camera Choreography, #HEX 60-30-10 Tonal Contrast, `pure_ai_film` vs `hybrid_85_15` & Expanded Anti-AI Guardrails
+
+Extends V11.5 Reborn (`sys/fx_warehouse/reborn_long_cinema.py`, `VALID_STYLE_MODES = ("v11_5_reborn", "pure_ai_film", "hybrid_85_15")`) with forensic cinematography, lighting/color ratios, and ancient-era AI artifact blocks derived from *Hồn Thiêng Sử Việt* (`Gh8rG9Bix9A` & *Bạch Đằng 938* `gqrvfaRUOGY`):
+
+### 11.1 6-Group Camera Choreography (`1st_person_pov >= 18%` & `macro_prop >= 15%`)
+Enforced programmatically by `validate_pov_macro_cinematography(spec)` (`VALID_SHOT_CLASSES`, max 3 consecutive identical shot classes; strictly banning lip-sync front close-ups during dialogue):
+1. **`1st_person_pov` (`>= 18%` of cinema beats)**: Immersive subjective POV — hand raising torch in night mist, gripping wooden oar/prow charging toward submerged stakes, aiming crossbow/fire-tube, raising rattan shield behind wooden bulwark.
+2. **`macro_prop` (`>= 15%` of cinema beats, ZERO human face)**: Extreme shallow-DoF tactile close-ups — charred iron-tipped ironwood stake, vermilion cinnabar seal (`triện ấn`) pressed on silk/paper, burning fuse/flint spark, wooden mallet driving stake into tidal mud, oar blade snapping.
+3. **`frame_within_frame` (Mandatory `>= 1` per spec)**: Depth-layered framing through a reed bank, bamboo palisade slit, watchtower embrasure, cave mouth, or blurred foreground armor/helmet (`over_the_shoulder` OTS) to create 3-plane 35mm depth and hide AI mouth rigidity during `speaker_role` dialogue.
+4. **`high_angle_drone`**: Elevated clear-air crane/aerial sweeps across river estuaries, naval columns, stake-field grids, or mountain passes.
+5. **`council_blocking`**: Symmetrical war-council table framing opposing commanders or advisors over diegetic parchment maps/dispatches.
+6. **`wide_establishing` / `over_the_shoulder`**: Geographic scale and OTS character reaction anchors (`0` flat talking-head medium shots).
+
+### 11.2 #HEX 60-30-10 Tonal Contrast & Lighting Law
+All docudrama scenes (both `pure_ai_film` and `hybrid_85_15`) maintain disciplined **60-30-10** tonal distribution (`15.4:1` outdoor to `51.9:1` bunker/night contrast) under `--color-grade kodak_2383_anti_ai`:
+- **`60%` Shadows & Desaturated Earth/Soot/Timber**: `#131311`, `#161714`, `#181815`, `#3D3A34` (wet river mud, charred ironwood, dark lamellar leather, night timber hulls).
+- **`30%` Overcast / Mist / Volumetric Highlights**: `#D1DBDF`, `#DAE1E2`, `#DEE4E5`, `#C4CED0` (diffused overcast sky, crisp river-surface sheen, and single-shaft volumetric light cutting through dark interiors or reed banks without harsh plastic speculars).
+- **`< 10%` (`~9.1%`) Fire / Amber / Skin Focal Accents**: `#F49845` (torches, fire-rafts, forge embers, warm face rim-light) isolated against the `90%` cool-slate/obsidian ground so the eye locks instantly onto the dramatic focal point.
+
+### 11.3 Side-by-Side Visual Contract: `--style-mode pure_ai_film` vs `--style-mode hybrid_85_15`
+
+| Visual Layer | `--style-mode pure_ai_film` *(Phương án 1)* | `--style-mode hybrid_85_15` *(Phương án 2)* |
+| :--- | :--- | :--- |
+| **Live-Action AI Cinema** | **`100%` diegetic (`moving_cinema` + `macro_parallax_still`)**; zero `spatial_terrain_ops` or `forensic_evidence_reveal`. | **`80%–88%` (`85%` target)** docudrama AI cinema obeying the same 6-Group POV/Macro & 60-30-10 tonal rules. |
+| **Strategic Cartography** | Diegetic parchment/silk map props inside live `council_blocking` shots only. | **`spatial_terrain_ops`**: True-geography WGS84 shaded-relief war-map (`gis_map_baker.py`, explicit `HOÀNG SA` & `TRƯỜNG SA` on regional maps) with **`75%` dark peripheral spotlight vignette** (`peripheral_vignette_darkness = 0.75`), `>= 64px` uppercase river/chokepoint titles, & `map_camera_zoom_match` (`0.55s`). |
+| **Chronicle & Mechanical Proof** | None (pure visual storytelling). | **`forensic_evidence_reveal`**: **Zero-Box** primary-chronicle spotlight (*Đại Việt Sử Ký Toàn Thư*, `CHRONICLE_TEXT_COLOR_HEX = "#FFF5D6"` ivory-gold serif over dark spotlight, `0` rectangular boxes, `0` left stripes) & mechanical cross-sections (e.g., tidal stake trap depth diagrams). |
+| **On-Screen Dialogue Text** | Bottom-center white black-stroked zero-box `subtitle_vi` ONLY on `enemy_subtitled` beats (`_render_enemy_subtitle_overlay_png()`). | Same `enemy_subtitled` zero-box bottom-center translation; all live cinema remains clean (`allowed_text=None` on raw Flow frames). |
+
+### 11.4 Expanded Anti-AI, Ancient-Era & Flow Sparkle Cleanup Guardrails
+- **Expanded `ANTI_AI_QA_RULES` Bans**: Reject any frame or prompt containing AI corner camera timestamp/camcorder overlays (`MAR 1978`, `MAR 1979`, `REC`), modern TV stock logos (`VTTV`), modern concrete temples, modern aircraft/ships (`C-130J`, `C-17`), **Western European multi-masted galleons with gunports** in ancient East Asian waters (prompt explicitly for 10th-century East Asian **battened bamboo-sail war-junks `lâu thuyền`**), modern red-yellow-star flags (`cờ đỏ sao vàng`), or swapped hero/antagonist character anchors (e.g., Ngô Quyền crimson cloak + lamellar vs Lưu Hoằng Tháo gold cloak + silver-grey brigandine).
+- **Mandatory Sparkle Cleanup (`validate_sparkle_cleanup_contract()`)**: Every production render MUST set `delogo=True`, clean raw PNG bottom-right Flow sparkles via `cv2.inpaint`, apply `1.10x–1.12x` overscan on moving MP4 clips, and pin `sys/channels/su_ke_lai/assets/watermark_150x150.png` at **`W-w-36:H-h-36`**.
+
+
+---
+
+## 12. V13.0 Nhận Diện Nhân Vật (`CHAR_INTROS`), Thẻ Chương Tối Giản (`CHAPTER_PLATES`) & Bộ 4 Thumbnail Phá Khuôn (`su_ke_lai_v13_epic_20m_flagship`)
+
+Kế thừa **V11.5/V12.7** (6-Group Camera Choreography `1st_person_pov >= 18%`, `macro_prop >= 15%`, `#HEX 60-30-10`, Kodak 2383 + Reinhard Lab, 6-frame `motion-police`, `W-w-36:H-h-36` logo) và chuẩn hóa phần hiển thị cho mọi tập `20m–25m` đa chủ đề:
+
+### 12.1 Bảng Tên Giới Thiệu Nhân Vật Lần Đầu (`CHAR_INTROS`)
+- **Nguyên tắc**: Ngay khung hình cận/trung rõ mặt **lần xuất hiện đầu tiên** của mỗi nhân vật lịch sử chính (`6–10` nhân vật/tập: chủ tướng ta, tướng trẻ/con trai/con rể, hào trưởng dân gian, phản thần, hoàng đế địch, chủ tướng địch, mưu thần can gián), hiển thị đúng **1 lần** trong `0.35s..4.55s`:
+  - **Dòng 1 (`TÊN NHÂN VẬT`)**: Chữ IN HOA `54px`, màu `#FFF5D6`, viền đen `3px`.
+  - **Dòng 2 (`Chức vụ · Con ai / Thân thế`)**: Tối đa **`<= 6` từ**, `32px`, màu `#E8C27A`, viền đen `2px` (ví dụ: `"Chủ tướng · Con rể Dương Đình Nghệ"`, `"Chủ tướng · Con Vua Nam Hán"`, `"Trọng thần can gián"`, `"Hào trưởng dân chài"`).
+  - **Bố cục Zero-Box**: Đặt cạnh thanh dọc vàng `4px` (`#E8C27A`) trên đệm tối Gaussian blur (`radius=18`, `0` viền hộp cứng) tại vùng trống đã kiểm chứng (`left anchor_x=96` hoặc `right anchor_x=1824`, `top_y=135` hoặc `810`), không che mặt, không đụng phụ đề giữa-dưới và logo `W-w-36:H-h-36`.
+
+### 12.2 Thẻ Chương 2 Dòng Tinh Gọn (`CHAPTER_PLATES`)
+- Thời lượng `3.40s–3.80s`, căn giữa màn hình, **CHỈ gồm 2 dòng** (cấm 100% dòng tóm tắt thứ 3 nhiều chữ nhỏ hay thanh gạch ngang):
+  - Dòng 1 kicker: `CHƯƠNG I..III` (`42px`, `#EED294`, `y=432`).
+  - Dòng 2 tiêu đề chính: **`3–4` chữ IN HOA** (`96px`, `#FFF5D6`, viền tối `4px` + bóng mờ Gaussian `radius=3`, `y=496`).
+
+### 12.3 Bộ Khóa Niên Đại Linh Hoạt Theo Triều Đại (`HISTORICAL_GUARD_*`)
+- Luôn định nghĩa 2 hằng số `HISTORICAL_GUARD_INLAND` và `HISTORICAL_GUARD_COAST` khớp đúng triều đại của chủ đề mới (Ngô–Đinh–Tiền Lê thế kỷ 10, Lý–Trần thế kỷ 11–13, Lam Sơn Lê Sơ thế kỷ 15, Tây Sơn thế kỷ 18):
+  - **Thủy quân cổ trung đại**: Bắt buộc `lâu thuyền` / thuyền gỗ Đông Á buồm nan tre, thuyền mông đồng mái chèo; **CẤM 100%** tàu buồm đa boong châu Âu có lỗ đại bác (`Western galleons / gunports`).
+  - **Cờ hiệu & Trang phục**: Chỉ dùng cờ đuôi nheo trơn màu đồng thau, chàm tối, hoặc gai thô phong hóa không chữ; **CẤM** cờ đỏ sao vàng hiện đại ở bối cảnh tiền-1940, **CẤM** HUD máy quay (`REC`, `MAR 1979`), logo truyền hình, công trình bê tông hiện đại.
+
+### 12.4 Bộ 4 Thumbnail `BELUGA` `1280x720` `< 2MB` Phá Khuôn & Tương Phản Sáng
+- Bắt buộc thoát tông xám mù tối trước đây; sinh `4` mẫu `1280x720` PNG `< 2,000,000` bytes (`BELUGA` `0c`, khóa đúng `reference_media_ids` nhân vật) với ánh sáng ban ngày vàng rực hoặc lửa chiến đối lập thép lạnh/nước xanh ngọc, chữ Việt IN HOA `2–4` từ điêu khắc ở góc trống trên-trái (`0` hộp đen):
+  1. **Hero Triumph (`2–3` từ)**: Chủ tướng vung gươm trên chiến trường sáng rực.
+  2. **Trap / Weapon Impact (`3–4` từ)**: Cận cảnh bẫy/vũ khí đánh chìm hoặc xé toạc đội hình địch.
+  3. **Split-Contrast Rivalry (`3–4` từ — Mặc định tối ưu CTR & A/B)**: Chủ tướng Ta (ánh lửa ấm) đối lập Chủ tướng Địch (thép lạnh/sửng sốt) phía trên toàn cảnh chiến địa.
+  4. **Sweeping Charge (`2–3` từ)**: Đại quân / đoàn thuyền ta xung phong dưới nắng rực.
+
+
+---
+
+## 13. V14.0 Shorts `smart_max_flow`, 3-Ingredient Lock & Màu `Kodak 2383 3D LUT` (`su_ke_lai_short_v14_all_in_max_flow`)
+
+1. **Khóa 3-Ingredient (`REF_TYPE_IMAGE=1`) Cho Short (`flow_stage.py`)**:
+   - Gắn `ingredient_refs` / `character_ids` (tối đa `3` anchor từ `character_anchors/<id>.json`) trên từng beat Short để `run_flow_stage_a()` ghim `pinned_profile` + `reference_media_ids`, chống lệch mặt/giáp xuyên `15–22` khung hình `9:16`.
+2. **Tách Prompt Độc Lập (`format_isolated_flow_video_prompt`) & Phủ `100%` Video Bằng `smart_max_flow`**:
+   - Tách riêng câu mô tả góc máy/chuyển động khỏi khối `SFX & Ambience: ... No background music.` (hoặc thoại trong ngoặc kép `flow_native`).
+   - `smart_max_flow` loại bỏ 100% ảnh tĩnh Ken Burns trên Short, giữ `frame_link` đồng bộ `lighting_key` + `end_beat_id` hợp lệ.
+3. **Màu Phim `Kodak 2383 3D LUT` + Cân Bằng Màu Shot-Match (`sys/fx_warehouse/kodak_2383_lut.py`)**:
+   - Bật `color_grade_mode: "kodak_2383_lut3d"` trên `short_spec.json` để nạp `kodak_2383.cube` (`lut3d=interp=tetrahedral` + `deflicker=size=5:mode=am` + `noise=alls=4:allf=t+u`), giữ bóng tối xanh thép sâu và lửa chiến ấm rực không bị xỉn xám; hỗ trợ `harmonize_shot_cdf_lab()` cân bằng biểu đồ CIE Lab trước render.
+
+
+---
+
+## 9. V15.0 Flow Short Cinema: Khóa Nhân Chủng Á Đông, Ảnh Anchor Đơn & Kodak 2383 (`vp-flow-short-cinema`)
+
+Áp dụng cho mọi Short V15 (`--visual-mode smart_max_flow`, xem skill chuyên biệt [vp-flow-short-cinema](../../../../.agents/skills/vp-flow-short-cinema/SKILL.md)):
+
+1. **Khóa Nhân Chủng Á Đông Trên Cả 3 Tầng (`ethnicity_lock: "east_asian_viet_sinosphere"`)**:
+   - Mọi beat có người (`person_count != 0`) bắt buộc mang `EAST_ASIAN_DAI_VIET_PHYSIOGNOMY_LOCK` qua `apply_cast_continuity_to_spec()` **và** được nhắc lại trực tiếp trong `format_isolated_flow_video_prompt(..., ethnicity_lock="east_asian_viet_sinosphere")` khi chạy Stage B `eb1hJf`/`nprQif`: `100%` khuôn mặt Việt Nam / Trung Hoa cổ đại, tóc đen búi cao đội mũ đồng sắt triều Lý hoặc giáp Bắc Tống, **cấm tuyệt đối mặt Âu Mỹ/La Mã/tóc vàng nâu**.
+2. **3 Ảnh Anchor Đơn Toàn Khung `9:16` (Cấm Tách Đôi Màn Hình)**:
+   - Mỗi tập đúc **`3` anchor đơn toàn khung `9:16`** (`protagonist`, `antagonist`, `troop_archetype`, zero diptych/split-screen) dùng `character_roster` được bảo toàn qua `apply_cast_continuity_to_spec()`.
+   - Trước Stage B bắt buộc chạy `validate_flow_short_cinema.py --spec ... --frames-dir ...` (`detect_horizontal_panel_split()`) để bắt sạch 100% khung hình vô tình tách đôi bằng `0c` BELUGA trước khi bấm video Flow.
+3. **Cắt Cảnh Điện Ảnh Thuần & Màu Kodak 2383 (`V16.0`)**:
+   - Bật `"cinema_clean_transitions": true`, `"default_sub_cut_ratio": 0.0` (loại bỏ hoàn toàn nhịp chớp trắng `sub_cut_luma_flash` 3 giây cắt ngang mạch phim Flow), kết hợp `color_grade_mode: "kodak_2383_lut3d"` và logo `watermark_150x150.png` khóa góc dưới phải `W-w-36:H-h-36`.
+   - Khởi tạo chuẩn: `./vp scaffold-short --channel su_ke_lai --topic "<Tiêu đề>" --mode flow_cinema`.
