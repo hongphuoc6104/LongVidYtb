@@ -125,7 +125,7 @@ def test_dual_mode_dry_run_niche_branching_and_static_default(tmp_path: Path) ->
         produce_vn_dual_mode.DualModeJobConfig(
             mode=produce_vn_dual_mode.DualMode.DRY_RUN_VERIFY.value,
             job_id="dry_static",
-            channel_slug="ho-so-ky-la",
+            channel_slug="su-ke-lai",
             spec_path=spec_forensic,
             output_dir=tmp_path / "out_static",
             render_backend="local",
@@ -136,46 +136,47 @@ def test_dual_mode_dry_run_niche_branching_and_static_default(tmp_path: Path) ->
     assert res_static["short_verification"]["fx_mode"] == "static"
     assert res_static["long_verification"]["fx_mode"] == "static"
 
-    # 2. Branch A: ho-so-ky-la with [PRO_FX] [BESPOKE_FX]
+    # 2. Branch A: su-ke-lai with [PRO_FX] [BESPOKE_FX]
     res_niche_a = produce_vn_dual_mode.run_dry_run_verify(
         produce_vn_dual_mode.DualModeJobConfig(
             mode=produce_vn_dual_mode.DualMode.DRY_RUN_VERIFY.value,
             job_id="dry_niche_a",
-            channel_slug="ho-so-ky-la",
+            channel_slug="su-ke-lai",
             spec_path=spec_forensic,
             output_dir=tmp_path / "out_niche_a",
             render_backend="local",
             dry_run=True,
             fx_mode="auto_niche",
-            video_topic="[PRO_FX] [BESPOKE_FX] hộp đen radar điều tra",
+            video_topic="[PRO_FX] [BESPOKE_FX] thủy chiến Bạch Đằng 938",
         )
     )
-    assert res_niche_a["short_verification"]["fx_archetype"] == "archetype_1_forensic_noir"
-    assert res_niche_a["long_verification"]["fx_archetype"] == "archetype_1_forensic_noir"
+    assert res_niche_a["short_verification"]["fx_archetype"] == "archetype_2_geopolitics_history"
+    assert res_niche_a["long_verification"]["fx_archetype"] == "archetype_2_geopolitics_history"
     plan_a = json.loads(Path(res_niche_a["long_verification"]["fx_plan_path"]).read_text(encoding="utf-8"))
     assert plan_a["enabled"] is True
-    assert plan_a["bgm_loop"] == "bgm_forensic_noir_drone.wav"
+    assert plan_a["bgm_loop"] == "bgm_geopolitics_pulse.wav"
     assert plan_a["stats"]["bespoke_beats"] >= 1
 
-    # 3. Branch B: tui-tien via universal prompt keywords only (no explicit fx_mode arg)
+    # 3. Branch B: su-ke-lai via universal prompt keywords only (no explicit fx_mode arg)
     spec_finance = tmp_path / "spec_finance.json"
-    _write_minimal_test_spec(spec_finance, "Chiến lược lãi kép", beats_long)
+    _write_minimal_test_spec(spec_finance, "Chiến dịch Tây Sơn", beats_long)
     res_niche_b = produce_vn_dual_mode.run_dry_run_verify(
         produce_vn_dual_mode.DualModeJobConfig(
             mode=produce_vn_dual_mode.DualMode.DRY_RUN_VERIFY.value,
             job_id="dry_niche_b",
-            channel_slug="tui-tien",
+            channel_slug="su-ke-lai",
             spec_path=spec_finance,
             output_dir=tmp_path / "out_niche_b",
             render_backend="local",
             dry_run=True,
-            video_topic="[FULL_FX] [BESPOKE_FX] bậc thuế và lãi kép",
+            video_topic="[FULL_FX] [BESPOKE_FX] chiến thuật hành quân thần tốc",
         )
     )
-    assert res_niche_b["long_verification"]["fx_archetype"] == "archetype_4_doodle_explainer"
+    assert res_niche_b["long_verification"]["fx_archetype"] == "archetype_2_geopolitics_history"
     plan_b = json.loads(Path(res_niche_b["long_verification"]["fx_plan_path"]).read_text(encoding="utf-8"))
-    assert plan_b["bgm_loop"] == "bgm_curious_acoustic_loop.wav"
-    assert "crimson_strobe_alert" in plan_b["disallowed_vfx"]
+    assert plan_b["enabled"] is True
+    assert plan_b["bgm_loop"] == "bgm_geopolitics_pulse.wav"
+    assert isinstance(plan_b["disallowed_vfx"], list)
     assert all(b["vfx"] not in plan_b["disallowed_vfx"] for b in plan_b["beats"])
 
 

@@ -215,16 +215,11 @@ def test_all_four_fleet_drift_fixes() -> None:
     assert "Option W1" in VN_CHANNEL_LOGO_PROMPTS["chanh_niem_ke"]
     assert "AZ-5" in VN_COMPETITOR_SCRIPT_FORMULAS["chanh_niem_ke"]["competitor_dialogue_formula"]["competitor_verbatim_transcript_20s"]
 
-    # 4. All 18 EN channels + 4 aliases mapped across archetypes
-    en_ids = [cid for cid in channel_ids() if cid.startswith("en_")]
-    assert len(en_ids) == 18
-    for cid in en_ids + list(CHANNEL_ALIASES.keys()):
-        resolved = get_channel_archetype(cid)
-        assert resolved in ARCHETYPE_PROFILES, f"Unmapped EN channel: {cid}"
-        if "-" not in cid:
-            assert EN_CHANNEL_ARCHETYPE_MAP.get(cid) == resolved
-        bp = resolve_niche_fx_blueprint(cid, video_topic="test")
-        assert bp["archetype_id"] == resolved
+    # 4. su_ke_lai mapped to geopolitics/history archetype
+    resolved = get_channel_archetype("su_ke_lai")
+    assert resolved in ARCHETYPE_PROFILES
+    bp = resolve_niche_fx_blueprint("su_ke_lai", video_topic="test")
+    assert bp["archetype_id"] == resolved
 
 
 def test_serialized_scene_map_safe_zone_depth_cast_and_channel_lens(tmp_path: Path) -> None:

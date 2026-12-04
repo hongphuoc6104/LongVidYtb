@@ -48,8 +48,24 @@ EXPECTED_OPPOSING_COMMANDERS = {
 }
 
 
-def test_su_ke_lai_character_vault_completeness_and_real_frames() -> None:
-    vault = load_character_vault("su_ke_lai")
+def test_su_ke_lai_character_vault_completeness_and_real_frames(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import short_engine.character_bible as cb
+
+    src_vault = get_vault_path("su_ke_lai")
+    raw_vault = json.loads(src_vault.read_text(encoding="utf-8"))
+    for entry in [*raw_vault.get("characters", []), *raw_vault.get("sets", [])]:
+        rel = str(entry.get("sample_frame_relpath") or "").strip().lstrip("/")
+        if rel:
+            p = tmp_path / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    monkeypatch.setattr(cb, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(cb, "VIDEO_DIR", tmp_path / "video")
+
+    vault = load_character_vault("su_ke_lai", vault_path=src_vault)
     assert vault["channel_id"] == "su_ke_lai"
     assert vault["visual_grammar"] == "su_ke_lai_35mm_live_action_v3"
 
@@ -100,7 +116,7 @@ def test_su_ke_lai_character_vault_completeness_and_real_frames() -> None:
         # Verify linked sample_frame_relpath points to a real rendered PNG on disk.
         rel = prof["sample_frame_relpath"]
         assert rel.startswith("video/vn_su_ke_lai_") and rel.endswith(".png")
-        assert (ROOT_DIR / rel).is_file(), f"Missing frame on disk for {cid}: {rel}"
+        assert (tmp_path / rel).is_file(), f"Missing frame on disk for {cid}: {rel}"
         assert prof["sample_frame_exists"] is True
         assert prof["portrait_url"] == f"/media/{rel}"
 
@@ -115,7 +131,7 @@ def test_su_ke_lai_character_vault_completeness_and_real_frames() -> None:
         assert st["atmosphere_lock"]
         assert len(st["recommended_lens_pairings"]) >= 3
         assert "dense battlefield mist" not in st["atmosphere_lock"].lower()
-        assert (ROOT_DIR / st["sample_frame_relpath"]).is_file()
+        assert (tmp_path / st["sample_frame_relpath"]).is_file()
         assert st["sample_frame_exists"] is True
 
 
@@ -169,8 +185,36 @@ def test_save_character_profile_create_update_and_sanitization(tmp_path: Path) -
 
 
 def test_detect_episode_cast_and_sets_on_real_v7_and_v6_specs() -> None:
-    v7_path = ROOT_DIR / "video" / "vn_su_ke_lai_v7_bach_dang_1288_short" / "short_spec.json"
-    v7_spec = json.loads(v7_path.read_text(encoding="utf-8"))
+    v7_spec = {
+        "job_id": "vn_su_ke_lai_v7_bach_dang_1288_short",
+        "channel_id": "su_ke_lai",
+        "beats": [
+            {
+                "beat_index": 0,
+                "beat_id": "B00",
+                "person_count": 1,
+                "location": "Sông Bạch Đằng 1288",
+                "narration": "Ô Mã Nhi thúc đoàn chiến thuyền tiến vào cửa sông Bạch Đằng.",
+                "hero_subject": "Ô Mã Nhi standing on warship prow",
+            },
+            {
+                "beat_index": 3,
+                "beat_id": "B03",
+                "person_count": 0,
+                "location": "Vân Đồn coastal supply strait",
+                "narration": "Trần Khánh Dư cho quân phục kích đốt sạch đoàn thuyền lương ở Vân Đồn.",
+                "hero_subject": "burning supply ships in coastal strait",
+            },
+            {
+                "beat_index": 7,
+                "beat_id": "B07",
+                "person_count": 1,
+                "location": "Sông Bạch Đằng 1288",
+                "narration": "Hưng Đạo Vương Trần Quốc Tuấn chỉ huy quân Đại Việt phản công khi Thoát Hoan rút chạy.",
+                "hero_subject": "Trần Quốc Tuấn pointing sword toward river",
+            },
+        ],
+    }
     det_v7 = detect_episode_cast_and_sets(v7_spec)
 
     assert {"o_ma_nhi", "tran_khanh_du", "thoat_hoan", "tran_hung_dao"}.issubset(set(det_v7["character_ids"]))
@@ -178,10 +222,9 @@ def test_detect_episode_cast_and_sets_on_real_v7_and_v6_specs() -> None:
     assert "van_don_coastal_supply_strait" in det_v7["set_ids"]
     assert {"mongol_yuan", "dai_viet"}.issubset(set(det_v7["factions"]))
 
-    # Beat B00 features Ô Mã Nhi on the Bạch Đằng prow; Beat B03 features Vân Đồn supply fire; Beat B07 features Trần Quốc Tuấn.
     b00 = det_v7["beats"][0]
-    b03 = det_v7["beats"][3]
-    b07 = det_v7["beats"][7]
+    b03 = det_v7["beats"][1]
+    b07 = det_v7["beats"][2]
     assert "o_ma_nhi" in b00["character_ids"]
     assert b00["set_id"] == "bach_dang_tidal_estuary"
     assert "tran_khanh_du" in b03["character_ids"]
@@ -190,8 +233,20 @@ def test_detect_episode_cast_and_sets_on_real_v7_and_v6_specs() -> None:
     assert "tran_hung_dao" in b07["character_ids"]
     assert "tran_hung_dao" in b07["visual_character_ids"]
 
-    v6_path = ROOT_DIR / "video" / "vn_su_ke_lai_v6_prestige_ung_chau_1075_short" / "short_spec.json"
-    v6_spec = json.loads(v6_path.read_text(encoding="utf-8"))
+    v6_spec = {
+        "job_id": "vn_su_ke_lai_v6_prestige_ung_chau_1075_short",
+        "channel_id": "su_ke_lai",
+        "beats": [
+            {
+                "beat_index": 0,
+                "beat_id": "B00",
+                "person_count": 1,
+                "location": "Thành Ung Châu 1075",
+                "narration": "Lý Thường Kiệt dẫn đại quân vây đánh thành Ung Châu suốt 42 ngày đêm đối đầu Tô Giám.",
+                "hero_subject": "Lý Thường Kiệt surveying stone fortress",
+            }
+        ],
+    }
     det_v6 = detect_episode_cast_and_sets(v6_spec)
     assert {"ly_thuong_kiet", "to_giam"}.issubset(set(det_v6["character_ids"]))
     assert "ung_chau_stone_siege_fortress" in det_v6["set_ids"]
@@ -388,7 +443,22 @@ def test_all_21_characters_resolve_accurately_from_vietnamese_narration(
     assert expected_cid in det["beats"][0]["character_ids"]
 
 
-def test_save_character_profile_auto_discovers_sample_frame_on_disk(tmp_path: Path) -> None:
+def test_save_character_profile_auto_discovers_sample_frame_on_disk(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import short_engine.character_bible as cb
+
+    ep_dir = tmp_path / "video" / "vn_su_ke_lai_sample_test_short"
+    (ep_dir / "frames").mkdir(parents=True, exist_ok=True)
+    (ep_dir / "frames" / "beat_00.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    (ep_dir / "short_spec.json").write_text(
+        json.dumps({"beats": [{"beat_index": 0, "narration": "Quang Trung Nguyễn Huệ xuất quân."}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cb, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(cb, "VIDEO_DIR", tmp_path / "video")
+
     temp_vault = tmp_path / "character_vault.json"
     saved = save_character_profile(
         {

@@ -398,9 +398,8 @@ def test_vp_motion_fx_warehouse_skill_and_cross_links_exist() -> None:
     assert ref_rules.is_file(), f"Missing {ref_rules}"
 
     linked_files = [
-        REPO_ROOT / "sys" / "channels" / "ho_so_ky_la" / "playbook" / "overview.md",
-        REPO_ROOT / "sys" / "channels" / "ban_do_quyen_luc" / "playbook" / "overview.md",
         REPO_ROOT / "sys" / "channels" / "su_ke_lai" / "playbook" / "overview.md",
+        REPO_ROOT / ".agents" / "skills" / "vp-su-ke-lai" / "SKILL.md",
         REPO_ROOT / ".agents" / "skills" / "vp-visual-fx" / "references" / "full-frame-doodle-contract.md",
         REPO_ROOT / ".agents" / "skills" / "vp-production" / "SKILL.md",
         REPO_ROOT / ".agents" / "skills" / "vp-production" / "references" / "cinematography.md",

@@ -215,7 +215,7 @@ def test_unified_e2e_registers_orchestrator_clips_dict(tmp_path: Path) -> None:
     clip0.parent.mkdir(parents=True)
     clip0.write_bytes(b"mp4_0")
 
-    brief = {"channel": "ai_binh_dan", "title": "Test Clips"}
+    brief = {"channel": "su_ke_lai", "title": "Test Clips"}
     content = {
         "schema_version": "3.0",
         "scenes": [
@@ -284,7 +284,7 @@ def test_unified_e2e_registers_orchestrator_clips_dict(tmp_path: Path) -> None:
         patch("sys.tools.review_queue_manager.DEFAULT_QUEUE_PATH", q_file),
     ):
         res = produce_unified_flow_remotion_e2e(
-            channel_arg="ai_binh_dan",
+            channel_arg="su_ke_lai",
             job_id_arg=str(job_dir),
             format_profile="short_9x16",
             motion_mode="full_chain",
@@ -308,7 +308,7 @@ def test_unified_e2e_dry_run_pipeline(tmp_path: Path) -> None:
     job_dir.mkdir(parents=True)
 
     brief = {
-        "channel": "nao_luoi",
+        "channel": "su_ke_lai",
         "title": "Test Title for Review Queue",
         "packaging": {"youtube_title": "Test Title for Review Queue"},
     }
@@ -356,7 +356,7 @@ def test_unified_e2e_dry_run_pipeline(tmp_path: Path) -> None:
         patch("sys.tools.review_queue_manager.DEFAULT_QUEUE_PATH", q_file),
     ):
         res = produce_unified_flow_remotion_e2e(
-            channel_arg="nao_luoi",
+            channel_arg="su_ke_lai",
             job_id_arg=str(job_dir),
             format_profile="short_9x16",
             motion_mode="images_only",
@@ -364,7 +364,7 @@ def test_unified_e2e_dry_run_pipeline(tmp_path: Path) -> None:
         )
 
     assert res["status"] == "SUCCESS"
-    assert res["channel"] == "nao_luoi"
+    assert res["channel"] == "su_ke_lai"
     assert res["review_queue"]["status"] == "PENDING_REVIEW"
 
 
@@ -427,7 +427,7 @@ def test_motion_mode_defaults_to_full_chain_for_both_formats(tmp_path: Path) -> 
     for fmt, tag in [("short_9x16", "9x16"), ("long_16x9", "16x9")]:
         job_dir = tmp_path / f"job-{tag}"
         job_dir.mkdir(parents=True)
-        (job_dir / "brief.json").write_text(json.dumps({"channel": "ai_binh_dan"}), encoding="utf-8")
+        (job_dir / "brief.json").write_text(json.dumps({"channel": "su_ke_lai"}), encoding="utf-8")
         (job_dir / "content.json").write_text(json.dumps({
             "scenes": [{"id": "SC01", "duration": 3.0, "images": [{"id": "I1"}], "beats": [{"id": "b1", "image_id": "I1", "duration": 3.0}]}]
         }), encoding="utf-8")
@@ -444,7 +444,7 @@ def test_motion_mode_defaults_to_full_chain_for_both_formats(tmp_path: Path) -> 
             patch("sys.tools.produce_unified_flow_remotion_e2e.register_video_for_review", return_value={"status": "PENDING"}),
         ):
             res = produce_unified_flow_remotion_e2e(
-                channel_arg="ai_binh_dan",
+                channel_arg="su_ke_lai",
                 job_id_arg=str(job_dir),
                 format_profile=fmt,
                 motion_mode=None,  # default
@@ -490,7 +490,7 @@ def test_unified_e2e_full_chain_when_credits_available(tmp_path: Path) -> None:
     (img_dir / "I1_9x16.jpg").write_bytes(b"dummy1")
     (img_dir / "I2_9x16.jpg").write_bytes(b"dummy2")
 
-    (job_dir / "brief.json").write_text(json.dumps({"channel": "nao_luoi"}), encoding="utf-8")
+    (job_dir / "brief.json").write_text(json.dumps({"channel": "su_ke_lai"}), encoding="utf-8")
     (job_dir / "content.json").write_text(
         json.dumps({
             "scenes": [
@@ -540,7 +540,7 @@ def test_unified_e2e_full_chain_when_credits_available(tmp_path: Path) -> None:
         patch("sys.tools.produce_unified_flow_remotion_e2e.register_video_for_review", return_value={"status": "PENDING"}),
     ):
         res = produce_unified_flow_remotion_e2e(
-            channel_arg="nao_luoi",
+            channel_arg="su_ke_lai",
             job_id_arg=str(job_dir),
             format_profile="short_9x16",
             motion_mode="auto",
@@ -567,7 +567,7 @@ def test_unified_e2e_fallback_to_dense_images_when_pool_exhausted(tmp_path: Path
     (img_dir / "I1_9x16.jpg").write_bytes(b"dummy1")
     (img_dir / "I2_9x16.jpg").write_bytes(b"dummy2")
 
-    (job_dir / "brief.json").write_text(json.dumps({"channel": "nao_luoi"}), encoding="utf-8")
+    (job_dir / "brief.json").write_text(json.dumps({"channel": "su_ke_lai"}), encoding="utf-8")
     (job_dir / "content.json").write_text(
         json.dumps({
             "scenes": [
@@ -604,7 +604,7 @@ def test_unified_e2e_fallback_to_dense_images_when_pool_exhausted(tmp_path: Path
         patch("sys.tools.produce_unified_flow_remotion_e2e.register_video_for_review", return_value={"status": "PENDING"}),
     ):
         res = produce_unified_flow_remotion_e2e(
-            channel_arg="nao_luoi",
+            channel_arg="su_ke_lai",
             job_id_arg=str(job_dir),
             format_profile="short_9x16",
             motion_mode="auto",  # Defaults/resolves to images_only because pool has 0 credits
@@ -634,7 +634,7 @@ def test_unified_e2e_fallback_when_orchestrator_exhausts_mid_chain(tmp_path: Pat
     (img_dir / "I1_9x16.jpg").write_bytes(b"dummy1")
     (img_dir / "I2_9x16.jpg").write_bytes(b"dummy2")
 
-    (job_dir / "brief.json").write_text(json.dumps({"channel": "nao_luoi"}), encoding="utf-8")
+    (job_dir / "brief.json").write_text(json.dumps({"channel": "su_ke_lai"}), encoding="utf-8")
     (job_dir / "content.json").write_text(
         json.dumps({
             "scenes": [
@@ -672,7 +672,7 @@ def test_unified_e2e_fallback_when_orchestrator_exhausts_mid_chain(tmp_path: Pat
         patch("sys.tools.produce_unified_flow_remotion_e2e.register_video_for_review", return_value={"status": "PENDING"}),
     ):
         res = produce_unified_flow_remotion_e2e(
-            channel_arg="nao_luoi",
+            channel_arg="su_ke_lai",
             job_id_arg=str(job_dir),
             format_profile="short_9x16",
             motion_mode="full_chain",

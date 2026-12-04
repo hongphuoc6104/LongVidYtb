@@ -316,14 +316,15 @@ class TestPersistentWorkerPool(unittest.TestCase):
             session_factory=failing_factory,
         )
 
-        with pool:
-            # Base shot SC_bad has max_retries=1 so it fails permanently quickly
-            pool.submit_task({"id": "SC_bad", "prompt": "Fail prompt", "max_retries": 0, "callback": cb})
-            # Dependent shot waiting for SC_bad
-            pool.submit_task({"id": "SC_bad_var", "based_on": "SC_bad", "prompt": "Var prompt", "callback": cb})
+        with patch("flow_cdp.persistent_pool.time.sleep", return_value=None):
+            with pool:
+                # Base shot SC_bad has max_retries=0 so it fails permanently quickly
+                pool.submit_task({"id": "SC_bad", "prompt": "Fail prompt", "max_retries": 0, "callback": cb})
+                # Dependent shot waiting for SC_bad
+                pool.submit_task({"id": "SC_bad_var", "based_on": "SC_bad", "prompt": "Var prompt", "callback": cb})
 
-            finished = pool.wait_completion(timeout=3.0)
-            self.assertTrue(finished)
+                finished = pool.wait_completion(timeout=10.0)
+                self.assertTrue(finished)
 
         # Both parent and child must have aborted cleanly
         self.assertIn("SC_bad", callback_errors)

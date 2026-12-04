@@ -350,7 +350,7 @@ SAMPLE_LONG_V2 = {
 }
 
 
-def _create_mock_channel_workspace(tmp_path: Path, channel_id: str = "nao_luoi") -> Path:
+def _create_mock_channel_workspace(tmp_path: Path, channel_id: str = "su_ke_lai") -> Path:
     ws = tmp_path / f"channel-{channel_id}"
     ch_dir = ws / "sys" / "channels" / channel_id
     ch_dir.mkdir(parents=True)
@@ -364,36 +364,36 @@ LONG_V2 = {repr(SAMPLE_LONG_V2)}
 
 
 def test_validate_v2_spec_valid_and_invalid() -> None:
-    errors = validate_v2_spec(SAMPLE_SHORT_V2, "nao_luoi")
+    errors = validate_v2_spec(SAMPLE_SHORT_V2, "su_ke_lai")
     assert errors == []
 
     # Invalid spec missing parent_long_id on short
     invalid_short = dict(SAMPLE_SHORT_V2)
     invalid_short.pop("parent_long_id")
-    errors2 = validate_v2_spec(invalid_short, "nao_luoi")
+    errors2 = validate_v2_spec(invalid_short, "su_ke_lai")
     assert any("parent_long_id" in e for e in errors2)
 
     # Invalid spec missing close on long
     invalid_long = dict(SAMPLE_LONG_V2)
     invalid_long["cta_plan"] = {"mid_cta": "Lưu lại"}
-    errors3 = validate_v2_spec(invalid_long, "nao_luoi")
+    errors3 = validate_v2_spec(invalid_long, "su_ke_lai")
     assert any("close" in e.lower() for e in errors3)
 
 
 def test_cta_linter_and_banned_phrases() -> None:
-    violations = run_cta_lint(SAMPLE_SHORT_V2, "nao_luoi")
+    violations = run_cta_lint(SAMPLE_SHORT_V2, "su_ke_lai")
     assert violations == []
 
     bad_spec = dict(SAMPLE_SHORT_V2)
     bad_spec["cta_plan"] = dict(SAMPLE_SHORT_V2["cta_plan"])
     bad_spec["cta_plan"]["close"] = "Đừng quên like và chia sẻ video này."
-    violations2 = run_cta_lint(bad_spec, "nao_luoi")
+    violations2 = run_cta_lint(bad_spec, "su_ke_lai")
     assert any("BANNED_CTA_PHRASE" in v for v in violations2)
 
 
 def test_compute_bundle_statistics() -> None:
     from tools.export_v2_bundle import topic_from_v2_spec
-    topic = topic_from_v2_spec(SAMPLE_SHORT_V2, "nao_luoi")
+    topic = topic_from_v2_spec(SAMPLE_SHORT_V2, "su_ke_lai")
     stats = compute_bundle_statistics(SAMPLE_SHORT_V2, topic)
 
     assert stats["beats"] == 12
@@ -404,17 +404,17 @@ def test_compute_bundle_statistics() -> None:
 
 
 def test_export_v2_bundle_short_e2e(tmp_path: Path) -> None:
-    ws = _create_mock_channel_workspace(tmp_path, "nao_luoi")
+    ws = _create_mock_channel_workspace(tmp_path, "su_ke_lai")
     out_dir = ws / "sys" / "runs" / SAMPLE_SHORT_V2["job_id"]
 
     summary = export_v2_bundle(
-        channel_id="nao_luoi",
+        channel_id="su_ke_lai",
         format_profile="short_9x16",
         out_dir=out_dir,
         root_dir=ws,
     )
 
-    assert summary["channel_id"] == "nao_luoi"
+    assert summary["channel_id"] == "su_ke_lai"
     assert summary["format"] == "short_9x16"
     assert summary["job_id"] == "nao-luoi-week1-9x16-v2"
     assert summary["beats"] == 12
@@ -430,17 +430,17 @@ def test_export_v2_bundle_short_e2e(tmp_path: Path) -> None:
 
 
 def test_export_v2_bundle_long_e2e(tmp_path: Path) -> None:
-    ws = _create_mock_channel_workspace(tmp_path, "nao_luoi")
+    ws = _create_mock_channel_workspace(tmp_path, "su_ke_lai")
     out_dir = ws / "sys" / "runs" / SAMPLE_LONG_V2["job_id"]
 
     summary = export_v2_bundle(
-        channel_id="nao_luoi",
+        channel_id="su_ke_lai",
         format_profile="long_16x9",
         out_dir=out_dir,
         root_dir=ws,
     )
 
-    assert summary["channel_id"] == "nao_luoi"
+    assert summary["channel_id"] == "su_ke_lai"
     assert summary["format"] == "long_16x9"
     assert summary["job_id"] == "nao-luoi-week1-16x9"
     assert summary["beats"] == 5
@@ -450,7 +450,7 @@ def test_export_v2_bundle_long_e2e(tmp_path: Path) -> None:
 
 def test_export_v2_bundle_rejects_low_hook_score(tmp_path: Path) -> None:
     ws = tmp_path / "channel-nao-luoi"
-    ch_dir = ws / "sys" / "channels" / "nao_luoi"
+    ch_dir = ws / "sys" / "channels" / "su_ke_lai"
     ch_dir.mkdir(parents=True)
 
     bad_hook_spec = dict(SAMPLE_SHORT_V2)
@@ -529,7 +529,7 @@ def test_export_v2_bundle_rejects_low_hook_score(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Hook score .* below required threshold 70"):
         export_v2_bundle(
-            channel_id="nao_luoi",
+            channel_id="su_ke_lai",
             format_profile="short_9x16",
             root_dir=ws,
         )

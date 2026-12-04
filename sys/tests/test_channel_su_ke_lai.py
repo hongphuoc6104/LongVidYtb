@@ -287,8 +287,8 @@ def test_su_ke_lai_v2_production_lock_invariants() -> None:
 
 
 def test_su_ke_lai_v3_skill_and_routing_index() -> None:
-    """Verify su_ke_lai 3-pillar data playbook, consolidated registry router, and index routing."""
-    registry_skill = ROOT_DIR / ".agents" / "skills" / "vp-channel-registry" / "SKILL.md"
+    """Verify su_ke_lai 3-pillar data playbook, dedicated channel skill, and index routing."""
+    channel_skill = ROOT_DIR / ".agents" / "skills" / "vp-su-ke-lai" / "SKILL.md"
     legacy_skill_dir = ROOT_DIR / ".agents" / "skills" / "vp-channel-su-ke-lai"
     pb_dir = SYS_DIR / "channels" / "su_ke_lai" / "playbook"
     skill_md = pb_dir / "overview.md"
@@ -296,7 +296,7 @@ def test_su_ke_lai_v3_skill_and_routing_index() -> None:
     visual_ref = pb_dir / "visual.md"
     pacing_ref = pb_dir / "pacing.md"
 
-    assert registry_skill.is_file(), f"Missing consolidated registry skill: {registry_skill}"
+    assert channel_skill.is_file(), f"Missing dedicated channel skill: {channel_skill}"
     assert not legacy_skill_dir.exists(), f"Per-channel skill should be retired: {legacy_skill_dir}"
     for path in (skill_md, content_ref, visual_ref, pacing_ref):
         assert path.is_file(), f"Missing playbook file: {path}"
@@ -323,10 +323,10 @@ def test_su_ke_lai_v3_skill_and_routing_index() -> None:
     prod_skill = (ROOT_DIR / ".agents" / "skills" / "vp-production" / "SKILL.md").read_text(encoding="utf-8")
     plan_text = (SYS_DIR / "channels" / "su_ke_lai" / "PLAN.md").read_text(encoding="utf-8")
 
-    assert "vp-channel-registry" in root_index
+    assert "vp-su-ke-lai" in root_index
     assert "su_ke_lai/playbook/overview.md" in root_index
-    assert "Channel-to-Skill Routing & Composition Matrix" in root_index
-    assert "vp-channel-registry" in docs_index
+    assert "Channel-to-Skill Routing" in root_index
+    assert "vp-su-ke-lai" in docs_index
     assert "su_ke_lai/playbook/overview.md" in docs_index
     assert "Skills" in docs_index
     assert "vp-channel-su-ke-lai" not in prod_skill

@@ -79,9 +79,9 @@ def test_all_eight_channels_long_package_generation(tmp_path: Path, cid: str) ->
 
 def test_long_spinoff_shorts_generation(tmp_path: Path) -> None:
     """Long explainer with spinoff shorts flag must create standalone short packages."""
-    out_dir = tmp_path / "nao_luoi_spinoffs"
+    out_dir = tmp_path / "su_ke_lai_spinoffs"
     res = build_and_export_channel_package(
-        "nao_luoi",
+        "su_ke_lai",
         "long_16x9",
         output_dir=out_dir,
         spinoff_shorts=True,
@@ -103,7 +103,7 @@ def test_custom_topic_and_seed_indices(tmp_path: Path) -> None:
     """Builder can formulate packages from custom topics and seed indices."""
     out_seed = tmp_path / "seed_3"
     res_seed = build_and_export_channel_package(
-        "tui_tien",
+        "su_ke_lai",
         "short_9x16",
         output_dir=out_seed,
         seed_index=3,
@@ -112,10 +112,10 @@ def test_custom_topic_and_seed_indices(tmp_path: Path) -> None:
 
     out_custom = tmp_path / "custom"
     res_custom = build_and_export_channel_package(
-        "ua_sao_vay",
+        "su_ke_lai",
         "short_9x16",
         output_dir=out_custom,
-        topic_title="Vì sao khi đi máy bay tai lại bị ù?",
+        topic_title="Vì sao Ngô Quyền chọn bãi cọc Bạch Đằng?",
     )
     assert res_custom["valid_contracts"] is True
 
@@ -124,7 +124,7 @@ def test_channel_runner_cli_dry_run(tmp_path: Path) -> None:
     """CLI runner executes clean dry-run end-to-end for all stages."""
     out_dir = tmp_path / "cli_run"
     res = execute_channel_video(
-        channel_id="ai_binh_dan",
+        channel_id="su_ke_lai",
         format_profile="short_9x16",
         stage="all",
         dry_run=True,
@@ -141,10 +141,10 @@ def test_channel_runner_cli_dry_run(tmp_path: Path) -> None:
 def test_channel_auto_detection_from_active_channel(tmp_path: Path) -> None:
     """get_channel_or_active resolves correctly from active_channel.json."""
     active_file = tmp_path / "active_channel.json"
-    active_file.write_text(json.dumps({"channel_id": "ho_so_ky_la"}), encoding="utf-8")
+    active_file.write_text(json.dumps({"channel_id": "su_ke_lai"}), encoding="utf-8")
     ch = get_channel_or_active(cwd=tmp_path)
-    assert ch.id == "ho_so_ky_la"
-    assert ch.name == "Hồ Sơ Kỳ Lạ"
+    assert ch.id == "su_ke_lai"
+    assert ch.name == "Sử Kể Lại"
 
 
 def test_clean_visual_prompts_free_of_banned_cliches() -> None:

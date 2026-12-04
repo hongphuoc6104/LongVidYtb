@@ -90,7 +90,7 @@ def test_topic_to_video_skill_chain_and_token_budget():
     assert len(agents_text.encode("utf-8")) <= 4096, "AGENTS.md exceeded 4KB token-economy budget"
 
     core_skills = (
-        "vp-channel-registry",
+        "vp-su-ke-lai",
         "vp-content-studio",
         "vp-visual-fx",
         "vp-flow-cdp",
@@ -106,7 +106,7 @@ def test_topic_to_video_skill_chain_and_token_budget():
 
     prod_text = prod_skill_md.read_text(encoding="utf-8")
     for upstream_or_downstream in (
-        "../vp-channel-registry/SKILL.md",
+        "../vp-su-ke-lai/SKILL.md",
         "../vp-content-studio/SKILL.md",
         "../vp-visual-fx/SKILL.md",
         "../vp-flow-cdp/SKILL.md",

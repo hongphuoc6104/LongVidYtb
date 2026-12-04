@@ -181,7 +181,7 @@ class IndependentDocumentation(unittest.TestCase):
     def test_four_skills_and_new_direction_have_concrete_current_sources(self):
         skills=ROOT.parent/'.agents/skills'
         actual=sorted(p.parent.name for p in skills.glob('*/SKILL.md'))
-        self.assertEqual(actual, ['vp-channel-registry', 'vp-character-studio', 'vp-colab-bridge', 'vp-content-studio', 'vp-engineering', 'vp-flow-cdp', 'vp-flow-short-cinema', 'vp-omni-flash-cinema', 'vp-production', 'vp-visual-fx'])
+        self.assertEqual(actual, ['vp-character-studio', 'vp-colab-bridge', 'vp-content-studio', 'vp-engineering', 'vp-flow-cdp', 'vp-flow-short-cinema', 'vp-omni-flash-cinema', 'vp-production', 'vp-su-ke-lai', 'vp-visual-fx'])
         workflow_doc=(ROOT/'docs/workflow.md').read_text()
         for token in ('outline','dialogue','audio','images','video','without a machine reviewer','connected agent/author'):
             self.assertIn(token,workflow_doc)

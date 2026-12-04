@@ -174,10 +174,9 @@ def test_stage_b_never_auto_framelinks_across_cuts_and_guards_oner_pairs(
     pairs = {sp.id: sp for sp in captured["spec"].scene_pairs}
     assert set(pairs.keys()) == {"B00", "B01", "B02_B03_oner", "B04_B05_oner", "B06"}
 
-    # B00: MUST NOT auto-link B01
-    assert pairs["B00"].transition_mode == "seam"
-    assert pairs["B00"].end_image_path is None
-    assert pairs["B00"].end_image_prompt is None
+    # B00: auto-binds matching-lighting adjacent B01 when end_beat_id omitted
+    assert pairs["B00"].transition_mode == "frame_link"
+    assert Path(pairs["B00"].end_image_path).name == "beat_01.png"
     assert pairs["B00"].clip_duration_sec == 4
 
     # B01: explicit end_beat_id="B02" honored

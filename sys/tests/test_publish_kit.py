@@ -99,22 +99,22 @@ def _setup_mock_run(
 
 
 def test_init_and_load_release_links(tmp_path: Path) -> None:
-    links_file = init_release_links("nao_luoi", root_dir=tmp_path)
+    links_file = init_release_links("su_ke_lai", root_dir=tmp_path)
     assert links_file.exists()
 
-    data = load_release_links("nao_luoi", root_dir=tmp_path)
+    data = load_release_links("su_ke_lai", root_dir=tmp_path)
     assert "long" in data
-    assert data["long"]["job_id"] == "nao-luoi-week1-16x9"
+    assert data["long"]["job_id"] == "su-ke-lai-week1-16x9"
     assert data["long"]["youtube_url"] is None
     assert "shorts" in data
-    assert "nao-luoi-week1-9x16-v2" in data["shorts"]
+    assert "su-ke-lai-week1-9x16-v2" in data["shorts"]
 
     # Calling init again merges and preserves existing data
     data["long"]["youtube_url"] = "https://youtube.com/watch?v=12345"
     links_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    init_release_links("nao_luoi", root_dir=tmp_path)
-    reloaded = load_release_links("nao_luoi", root_dir=tmp_path)
+    init_release_links("su_ke_lai", root_dir=tmp_path)
+    reloaded = load_release_links("su_ke_lai", root_dir=tmp_path)
     assert reloaded["long"]["youtube_url"] == "https://youtube.com/watch?v=12345"
 
 
@@ -123,8 +123,8 @@ def test_build_publish_kit_short_9x16(tmp_path: Path) -> None:
     _setup_mock_run(tmp_path, job_id, "short_9x16")
 
     # 1. Test with null long URL -> placeholder
-    summary = build_publish_kit("nao_luoi", job_id, root_dir=tmp_path)
-    assert summary["channel_id"] == "nao_luoi"
+    summary = build_publish_kit("su_ke_lai", job_id, root_dir=tmp_path)
+    assert summary["channel_id"] == "su_ke_lai"
     assert summary["format_profile"] == "short_9x16"
     assert summary["long_url"] == PLACEHOLDER_LINK
 
@@ -189,12 +189,12 @@ def test_build_publish_kit_short_with_real_url(tmp_path: Path) -> None:
     _setup_mock_run(tmp_path, job_id, "short_9x16")
 
     # Set real URL in release_links.json
-    links_file = init_release_links("nao_luoi", root_dir=tmp_path)
+    links_file = init_release_links("su_ke_lai", root_dir=tmp_path)
     links_data = json.loads(links_file.read_text(encoding="utf-8"))
     links_data["long"]["youtube_url"] = "https://youtu.be/abcdef123"
     links_file.write_text(json.dumps(links_data, indent=2), encoding="utf-8")
 
-    summary = build_publish_kit("nao_luoi", job_id, root_dir=tmp_path)
+    summary = build_publish_kit("su_ke_lai", job_id, root_dir=tmp_path)
     assert summary["long_url"] == "https://youtu.be/abcdef123"
 
     tiktok_text = (Path(summary["publish_dir"]) / "tiktok.md").read_text(encoding="utf-8")
@@ -206,7 +206,7 @@ def test_build_publish_kit_long_16x9(tmp_path: Path) -> None:
     job_id = "nao-luoi-week1-16x9"
     _setup_mock_run(tmp_path, job_id, "long_16x9", with_audio_output=True)
 
-    summary = build_publish_kit("nao_luoi", job_id, root_dir=tmp_path)
+    summary = build_publish_kit("su_ke_lai", job_id, root_dir=tmp_path)
     assert summary["format_profile"] == "long_16x9"
 
     yt_long_file = Path(summary["publish_dir"]) / "youtube_long.md"
@@ -237,7 +237,7 @@ def test_build_publish_kit_long_without_audio_output(tmp_path: Path) -> None:
     job_id = "nao-luoi-week1-16x9"
     _setup_mock_run(tmp_path, job_id, "long_16x9", with_audio_output=False)
 
-    summary = build_publish_kit("nao_luoi", job_id, root_dir=tmp_path)
+    summary = build_publish_kit("su_ke_lai", job_id, root_dir=tmp_path)
     yt_long_file = Path(summary["publish_dir"]) / "youtube_long.md"
     assert yt_long_file.exists()
     fb_long_file = Path(summary["publish_dir"]) / "facebook.md"

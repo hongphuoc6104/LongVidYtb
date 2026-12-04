@@ -280,9 +280,33 @@ def test_camera_zoompan_expressions_zero_snap() -> None:
 
 def test_dry_run_verify_dual_mode_pipeline(tmp_path: Path) -> None:
     """Verify Mode 3 dry-run verification contract."""
+    import json
+
+    spec_p = tmp_path / "su_ke_lai_short_spec.json"
+    spec_p.write_text(
+        json.dumps(
+            {
+                "channel_id": "su_ke_lai",
+                "topic": "Trận Bạch Đằng 938",
+                "beats": [
+                    {
+                        "beat_id": f"B{i:02d}",
+                        "narration": f"Nhịp kể sử hào hùng số {i + 1} bên dòng Bạch Đằng.",
+                        "prompt": f"35mm cinema historical river scene {i + 1}",
+                        "camera_motion": "push_in" if i % 2 == 0 else "zoom_out",
+                        "duration": 3.0,
+                    }
+                    for i in range(12)
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     config = DualModeJobConfig(
         job_id="test_dual_verify",
-        channel_slug="tui-tien",
+        channel_slug="su-ke-lai",
+        spec_path=spec_p,
         output_dir=tmp_path / "out",
         render_backend="local",
         dry_run=True,
@@ -315,7 +339,7 @@ def test_vn_long_high_density_planner_integration_contract(tmp_path: Path) -> No
     out_dir = tmp_path / "long_test_out"
     config = DualModeJobConfig(
         job_id="test_long_planner_integ",
-        channel_slug="tui-tien",
+        channel_slug="su-ke-lai",
         output_dir=out_dir,
         render_backend="local",
         dry_run=True,
@@ -724,15 +748,15 @@ def test_render_long_chapter_chunks_colab_t4_bundle_and_pool_select(tmp_path: Pa
 
 
 def test_all_20_vietnamese_channels_voice_profile_gate() -> None:
-    """[ERR-20261108-03] Verify that all 20 Vietnamese channels resolve strictly to their
-    Studio V3 cloned human voice profiles (sys/assets/voices/ch_<channel_id>/profile.json)
-    and VietNarrator_<channel_id>, with 0 fallback to robot vi-VN-NamMinhNeural.
+    """[ERR-20261108-03] Verify su_ke_lai resolves strictly to its
+    Studio V3 cloned human voice profile (sys/assets/voices/ch_su_ke_lai/profile.json)
+    and VietNarrator_su_ke_lai, with 0 fallback to robot vi-VN-NamMinhNeural.
     """
     import json
     from sys.channels.vn_long_high_density_planner import VN_LONG_DENSITY_PROFILES
 
-    assert len(VN_LONG_DENSITY_PROFILES) == 20
-    for ch_id in sorted(VN_LONG_DENSITY_PROFILES.keys()):
+    assert "su_ke_lai" in VN_LONG_DENSITY_PROFILES
+    for ch_id in ("su_ke_lai",):
         voice_dir = Path(__file__).resolve().parents[1] / f"assets/voices/ch_{ch_id}"
         profile_p = voice_dir / "profile.json"
         ref_wav = voice_dir / "reference.wav"
@@ -750,21 +774,14 @@ def test_all_20_vietnamese_channels_voice_profile_gate() -> None:
 
 
 def test_all_20_vietnamese_channels_watermark_logo_resolution(tmp_path: Path) -> None:
-    """Verify that all 20 Vietnamese channels resolve to a valid, real brand emblem logo file (> 512 bytes)
+    """Verify that su_ke_lai resolves to a valid, real brand emblem logo file (> 512 bytes)
     with zero fallback to None or placeholder blue square/white circle.
     """
     from sys.tools.produce_vn_dual_mode import make_rounded_watermark, resolve_channel_logo_source
 
     from PIL import Image
 
-    vn_channels = [
-        "ai-binh-dan", "co-the-ke", "ho-so-ky-la", "nao-luoi", "su-ke-lai",
-        "thuong-cho-kheo", "tui-tien", "ua-sao-vay", "luat-ngam", "ban-do-quyen-luc",
-        "dia-com", "luat-doi-thuong", "banh-rang", "vu-tru-ti-hon", "nghe-song-sot",
-        "la-ban-hoc-thuat", "chanh-niem-ke", "loi-sang-soi", "minh-triet-song", "tam-tinh-dem",
-    ]
-
-    assert len(vn_channels) == 20
+    vn_channels = ["su-ke-lai"]
 
     for ch_slug in vn_channels:
         # Test both hyphen and underscore forms
@@ -801,15 +818,10 @@ def test_short_and_long_watermark_overlay_positions() -> None:
         HARDCODED_CHANNEL_WATERMARK_MAP,
     )
 
-    vn_channels = [
-        "ai-binh-dan", "co-the-ke", "ho-so-ky-la", "nao-luoi", "su-ke-lai",
-        "thuong-cho-kheo", "tui-tien", "ua-sao-vay", "luat-ngam", "ban-do-quyen-luc",
-        "dia-com", "luat-doi-thuong", "banh-rang", "vu-tru-ti-hon", "nghe-song-sot",
-        "la-ban-hoc-thuat", "chanh-niem-ke", "loi-sang-soi", "minh-triet-song", "tam-tinh-dem",
-    ]
+    vn_channels = ["su-ke-lai"]
 
     assert BOTTOM_RIGHT_WATERMARK_POS == "W-w-36:H-h-36"
-    assert len(HARDCODED_CHANNEL_WATERMARK_MAP) == 20
+    assert "su_ke_lai" in HARDCODED_CHANNEL_WATERMARK_MAP
     for ch_slug in vn_channels:
         norm = ch_slug.replace("-", "_")
         assert norm in HARDCODED_CHANNEL_WATERMARK_MAP

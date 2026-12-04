@@ -287,7 +287,7 @@ class TestLetteringAndEmphasisText:
 
     def test_channel_scene_prompt_emphasis_instruction(self):
         from channels.registry import get_channel
-        ch = get_channel("tui_tien")
+        ch = get_channel("su_ke_lai")
         img = {
             "id": "SC01_I1",
             "description": "Bảng tính các khoản chi tiêu hàng tháng",

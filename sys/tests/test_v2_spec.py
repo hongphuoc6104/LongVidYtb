@@ -159,7 +159,7 @@ def create_realistic_v2_short_spec() -> Dict[str, Any]:
 
 def test_validate_realistic_v2_spec_passes():
     spec = create_realistic_v2_short_spec()
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert errors == [], f"Expected valid spec, got errors: {errors}"
 
 
@@ -178,41 +178,41 @@ def test_summarize_v2_spec_metrics():
 def test_validate_v2_spec_catches_missing_parent_long_id():
     spec = create_realistic_v2_short_spec()
     spec["parent_long_id"] = None
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert any("MISSING_PARENT_LONG_ID" in err for err in errors)
 
 
 def test_validate_v2_spec_catches_duplicate_visual_id():
     spec = create_realistic_v2_short_spec()
     spec["scenes"][1]["rows"][0]["visuals"][1]["id"] = "V01"  # Duplicate of V01
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert any("DUPLICATE_VISUAL_ID" in err for err in errors)
 
 
 def test_validate_v2_spec_catches_anchor_not_in_narration():
     spec = create_realistic_v2_short_spec()
     spec["scenes"][0]["rows"][0]["visuals"][1]["anchor"] = "Câu này không hề có"
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert any("ANCHOR_NOT_IN_NARRATION" in err for err in errors)
 
 
 def test_validate_v2_spec_catches_final_visual_not_endcard():
     spec = create_realistic_v2_short_spec()
     spec["scenes"][1]["rows"][1]["visuals"][1]["spec"] = "full_scene:CH01|Something else"
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert any("FINAL_VISUAL_NOT_ENDCARD" in err for err in errors)
 
 
 def test_validate_v2_spec_catches_cta_bridge_not_in_last_scene():
     spec = create_realistic_v2_short_spec()
     spec["cta_plan"]["bridge"] = "Câu cầu nối hoàn toàn khác không xuất hiện trong bài."
-    errors = validate_v2_spec(spec, "nao_luoi")
+    errors = validate_v2_spec(spec, "su_ke_lai")
     assert any("CTA_BRIDGE_NOT_IN_LAST_SCENE" in err for err in errors)
 
 
 def test_topic_from_v2_spec_and_bundle_validation(tmp_path: Path):
     spec = create_realistic_v2_short_spec()
-    topic = topic_from_v2_spec(spec, "nao_luoi")
+    topic = topic_from_v2_spec(spec, "su_ke_lai")
 
     assert topic.topic == spec["topic"]
     assert topic.format_profile == "short_9x16"

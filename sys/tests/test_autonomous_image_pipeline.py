@@ -126,8 +126,7 @@ class TestAutonomousImagePipeline(unittest.TestCase):
 
             cmd = [
                 sys.executable,
-                "-m",
-                "sys.image_pipeline",
+                str(REPO_ROOT / "sys" / "image_pipeline.py"),
                 "--content",
                 str(content_file),
                 "--out",

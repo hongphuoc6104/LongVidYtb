@@ -807,17 +807,17 @@ def test_channel_metadata_enrichment_from_registry(tmp_path: Path):
     channel_map_data = {
         "version": 1,
         "channels": {
-            "nao_luoi": {
-                "channel_name": "Não Lười",
-                "handle": "@NaoLuoiVN",
-                "email": "naoluoi.channel@example.com",
-                "profile_id": "profile_10",
-                "cdp_port": 9232,
-                "youtube_channel_id": "UC_nao_luoi_id",
+            "su_ke_lai": {
+                "channel_name": "Sử Kể Lại",
+                "handle": "@SuKeLaiVN",
+                "email": "sukelai.channel@example.com",
+                "profile_id": "profile_5",
+                "cdp_port": 9226,
+                "youtube_channel_id": "UC_su_ke_lai_id",
                 "published_videos": [
                     {
                         "video_url": "https://youtu.be/nlTestLong01",
-                        "title": "Long Test Nao Luoi",
+                        "title": "Long Test Su Ke Lai",
                         "format": "long_16x9",
                         "batch": "week1",
                         "published_at": "2026-10-31T09:00:00Z",
@@ -875,11 +875,11 @@ def test_channel_metadata_enrichment_from_registry(tmp_path: Path):
 
     channels = {c["channel_id"]: c for c in snapshot["channels"]}
 
-    # Verify nao_luoi enriched from sys/channels/registry.py
-    nl = channels["nao_luoi"]
-    assert nl["email"] == "naoluoi.channel@example.com"
-    assert nl["profile_id"] == "profile_10"
-    assert nl["cdp_port"] == 9232
+    # Verify su_ke_lai enriched from sys/channels/registry.py
+    nl = channels["su_ke_lai"]
+    assert nl["email"] == "sukelai.channel@example.com"
+    assert nl["profile_id"] == "profile_5"
+    assert nl["cdp_port"] == 9226
     assert nl["wave"] == 1
     assert nl["language"] == "vi"
     assert "niche" in nl and len(nl["niche"]) > 0
@@ -896,17 +896,17 @@ def test_channel_metadata_enrichment_from_registry(tmp_path: Path):
     assert len(nl["seed_topics"]) >= 5
     assert isinstance(nl["hook_formulas"], list)
     assert len(nl["hook_formulas"]) >= 1
-    assert nl["visual_profile_id"] == "handdrawn_2d_explainer"
-    assert nl["visual_archetype_id"] == "stickman_doodle"
-    assert nl["visual_archetype_label"] == "1. Indie Doodle Stickman"
+    assert nl["visual_profile_id"] == "ch_dong_ho_folk"
+    assert nl["visual_archetype_id"] == "woodcut_gouache"
+    assert nl["visual_archetype_label"] == "10. Woodblock Print & Night Gouache"
     assert isinstance(nl["visual_palette"], list)
     assert len(nl["visual_palette"]) > 0
 
     # Verify video enrichment
     vid = snapshot["all_videos"][0]
-    assert vid["email"] == "naoluoi.channel@example.com"
-    assert vid["profile_id"] == "profile_10"
-    assert vid["cdp_port"] == 9232
+    assert vid["email"] == "sukelai.channel@example.com"
+    assert vid["profile_id"] == "profile_5"
+    assert vid["cdp_port"] == 9226
     assert vid["wave"] == 1
     assert vid["language"] == "vi"
 
