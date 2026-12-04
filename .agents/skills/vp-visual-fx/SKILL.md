@@ -5,7 +5,7 @@ description: "Visual grammar, 1.7.0 handdrawn_2d_explainer contracts, Two-Stage 
 
 # VP Visual Grammar & Motion FX Warehouse (`vp-visual-fx`)
 
-Governs Video Pilot's visual continuity, `SceneMap` planning, sharded 30fps HUD/VFX/Audio warehouse (`sys/fx_warehouse/`), and bespoke per-video asset synthesis across all 5 Niche Archetypes ([vp-channel-registry](../vp-channel-registry/SKILL.md)).
+Governs Video Pilot's visual continuity, `SceneMap` planning, sharded 30fps HUD/VFX/Audio warehouse (`sys/fx_warehouse/`), and bespoke per-video asset synthesis for `su_ke_lai` ([vp-su-ke-lai](../vp-su-ke-lai/SKILL.md)).
 
 ## 1. Visual Contracts & Two-Stage `SceneMap`
 - **Channel Visual Isolation:** Photorealistic, Noir Forensic, 3D Biomedical, Cinema 35mm, and GIS Map-Paper channels load their exact style grammar from `sys/channels/<channel_id>/playbook/visual.md`. Standard 2D channels lock to `1.7.0 handdrawn_2d_explainer` (`>= 60%` negative space, 1 stickman + 1 focal metaphor, full-frame `kind: "scene"`, zero `matte_sticker.py` cutouts) documented in [full-frame-doodle-contract.md](references/full-frame-doodle-contract.md).

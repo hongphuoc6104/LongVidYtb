@@ -56,11 +56,16 @@ from sys.flow_video.models import (  # noqa: E402
 from sys.flow_video.orchestrator import FlowVideoChainOrchestrator  # noqa: E402
 from sys.flow_video.stitcher import probe_video_clip  # noqa: E402
 
-from channels.en_flow_video_formulas import (  # noqa: E402
-    EN_CHANNEL_LOGO_PROMPTS,
-    build_channel_motion_prompt,
-    build_reference_keyframe_prompt,
-)
+try:
+    from channels.en_flow_video_formulas import (  # noqa: E402
+        EN_CHANNEL_LOGO_PROMPTS,
+        build_channel_motion_prompt,
+        build_reference_keyframe_prompt,
+    )
+except ImportError:
+    EN_CHANNEL_LOGO_PROMPTS = {}  # type: ignore[assignment]
+    build_channel_motion_prompt = None  # type: ignore[assignment]
+    build_reference_keyframe_prompt = None  # type: ignore[assignment]
 from flow_cdp.cdp_direct_client import PROFILES  # noqa: E402
 from flow_cdp.credit_ledger import MIN_VIDEO_CREDITS, CreditLedger  # noqa: E402
 from flow_cdp.persistent_pool import PersistentWorkerPool  # noqa: E402

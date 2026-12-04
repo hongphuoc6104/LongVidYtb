@@ -14,8 +14,6 @@ from typing import Any
 
 from short_engine.archetype_packs import get_channel_short_pack
 
-from channels.en_competitor_script_formulas import EN_COMPETITOR_SCRIPT_FORMULAS
-from channels.en_flow_video_formulas import EN_FLOW_VIDEO_FORMULAS
 from channels.lifecycle_ssot import (
     DEFAULT_CHANNEL_MAP_PATH,
     get_twin_channel_id,
@@ -23,9 +21,13 @@ from channels.lifecycle_ssot import (
     load_fleet_lifecycle,
     resolve_canonical_channel_id,
 )
+from channels.registry import channel_ids as get_registry_channel_ids
 from channels.registry import get_channel
 from channels.vn_competitor_script_formulas import VN_COMPETITOR_SCRIPT_FORMULAS
 from channels.vn_flow_video_formulas import VN_FLOW_VIDEO_FORMULAS
+
+EN_COMPETITOR_SCRIPT_FORMULAS: dict[str, dict[str, Any]] = {}
+EN_FLOW_VIDEO_FORMULAS: dict[str, dict[str, Any]] = {}
 
 SYS_DIR = Path(__file__).resolve().parents[1]
 CHANNELS_ROOT = SYS_DIR / "channels"
@@ -40,34 +42,11 @@ PILLAR_TO_FILE: dict[str, str] = {
 
 FLAGSHIP_SKILL_SOURCES: dict[str, dict[str, str]] = {
     "su_ke_lai": {
-        "skill_dir": "vp-channel-su-ke-lai",
+        "skill_dir": "vp-su-ke-lai",
         "overview": "SKILL.md",
         "content": "references/long-9-15m-analytical-content-skill.md",
         "visual": "references/visual-grammar-option1.md",
         "pacing": "references/pacing-and-script-rules.md",
-    },
-    "ban_do_quyen_luc": {
-        "skill_dir": "vp-channel-ban-do-quyen-luc",
-        "overview": "SKILL.md",
-        "visual": "references/visual-grammar-4styles.md",
-        "pacing": "references/pacing-and-script-rules.md",
-    },
-    "co_the_ke": {
-        "skill_dir": "vp-channel-co-the-ke",
-        "overview": "SKILL.md",
-        "visual": "references/visual-grammar-biomedical-v3.md",
-        "pacing": "references/pacing-and-script-rules.md",
-    },
-    "ho_so_ky_la": {
-        "skill_dir": "vp-channel-ho-so-ky-la",
-        "overview": "SKILL.md",
-        "visual": "references/visual-grammar-noir-forensic.md",
-        "pacing": "references/pacing-and-script-rules.md",
-    },
-    "chanh_niem_ke": {
-        "skill_dir": "vp-channel-chanh-niem-ke",
-        "overview": "SKILL.md",
-        "content": "references/bipolar_chronicle_playbook.md",
     },
 }
 
@@ -157,11 +136,16 @@ def validate_all_channel_playbooks(channels_root: Path | None = None) -> dict[st
     map_path = root / "youtube_channel_map.json"
     if not map_path.is_file():
         map_path = DEFAULT_CHANNEL_MAP_PATH
-    cmap = json.loads(map_path.read_text(encoding="utf-8")).get("channels", {})
+    if map_path.is_file():
+        cmap = json.loads(map_path.read_text(encoding="utf-8")).get("channels", {})
+    else:
+        cmap = {cid: {} for cid in get_registry_channel_ids()}
+    allowed = set(get_registry_channel_ids())
+    target_ids = sorted(cid for cid in cmap if cid in allowed) or sorted(allowed)
 
     checked: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
-    for cid in sorted(cmap):
+    for cid in target_ids:
         pb_dir = get_channel_playbook_dir(cid, channels_root=root)
         missing_files: list[str] = []
         empty_files: list[str] = []
@@ -192,7 +176,7 @@ def validate_all_channel_playbooks(channels_root: Path | None = None) -> dict[st
             errors.append(entry)
 
     return {
-        "total_channels": len(cmap),
+        "total_channels": len(target_ids),
         "valid_channels": sum(1 for item in checked if item["ok"]),
         "invalid_channels": len(errors),
         "all_valid": len(errors) == 0,
@@ -303,7 +287,7 @@ def _render_overview_md(cid: str, map_entry: dict[str, Any]) -> str:
 - **Language / Twin:** `{pack.language.upper()}` <-> Twin [`{pack.twin_channel_id}`](../../{pack.twin_channel_id}/playbook/overview.md)
 - **Rollout Wave & Archetype:** `{pack.rollout_wave}` | `{pack.archetype_id}`
 - **Studio Chrome Profile:** `{profile_id}` (benchmark model: *{competitor}*)
-- **Core Skills Routing:** [vp-channel-registry](../../../../.agents/skills/vp-channel-registry/SKILL.md) -> [vp-content-studio](../../../../.agents/skills/vp-content-studio/SKILL.md) -> [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md) -> [vp-flow-cdp](../../../../.agents/skills/vp-flow-cdp/SKILL.md) -> [vp-colab-bridge](../../../../.agents/skills/vp-colab-bridge/SKILL.md) -> [vp-production](../../../../.agents/skills/vp-production/SKILL.md)
+- **Core Skills Routing:** [vp-su-ke-lai](../../../../.agents/skills/vp-su-ke-lai/SKILL.md) -> [vp-content-studio](../../../../.agents/skills/vp-content-studio/SKILL.md) -> [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md) -> [vp-flow-cdp](../../../../.agents/skills/vp-flow-cdp/SKILL.md) -> [vp-colab-bridge](../../../../.agents/skills/vp-colab-bridge/SKILL.md) -> [vp-production](../../../../.agents/skills/vp-production/SKILL.md)
 
 ## Niche & Audience Promise
 - **Niche:** {reg.niche}
@@ -365,7 +349,7 @@ def _render_visual_md(cid: str) -> str:
     return f"""# Visual Grammar & FX Lock — {pack.channel_name} (`{cid}`)
 
 ## 1. Visual Style Bible & Flow Prompt Lock
-- **Archetype Track:** `{pack.archetype_id}` (consult [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md) and [vp-channel-registry](../../../../.agents/skills/vp-channel-registry/SKILL.md))
+- **Archetype Track:** `{pack.archetype_id}` (consult [vp-visual-fx](../../../../.agents/skills/vp-visual-fx/SKILL.md) and [vp-su-ke-lai](../../../../.agents/skills/vp-su-ke-lai/SKILL.md))
 - **Master Style Lock:** {pack.visual_style_lock}
 - **Palette & Thumbnail Rule:** {palette or "Clean high-contrast palette per archetype"} | Thumbnail: {reg.visual.thumbnail_rule or "Flow-native poster with 2-4 uppercase words drawn in, < 2MB"}
 - **Subject Physics:** {flow.get("subject_physics") or reg.visual.cast_appearance or "Focused visual subject matching scene metaphor."}

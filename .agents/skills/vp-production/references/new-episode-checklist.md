@@ -5,7 +5,7 @@ description: "Checklist trọn bộ A-Z để setup, kiểm định, render 2K t
 
 # New Episode Setup & Production Checklist (A -> Z)
 
-Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **một tập video mới (Dual-Mode: `long_16x9` + `short_9x16`)**, ghép nối chuỗi skill chuẩn (`vp-channel-registry` -> `vp-content-studio` -> `vp-visual-fx` -> `vp-flow-cdp` -> `vp-colab-bridge` -> `vp-production`) thành 1 quy trình thực chiến duy nhất.
+Tài liệu chuẩn hóa toàn bộ các bước cần làm khi sản xuất **một tập video mới (Dual-Mode: `long_16x9` + `short_9x16`)**, ghép nối chuỗi skill chuẩn (`vp-su-ke-lai` -> `vp-content-studio` -> `vp-character-studio` -> `vp-visual-fx` -> `vp-flow-cdp` -> `vp-colab-bridge` -> `vp-production`) thành 1 quy trình thực chiến duy nhất.
 
 > **Thứ tự ưu tiên SSOT**: `AGENTS.md` > `.agents/rules/*` > `PLAYBOOK.md` > `sys/channels/<channel_id>/playbook/overview.md` > `vp-production/SKILL.md`.
 

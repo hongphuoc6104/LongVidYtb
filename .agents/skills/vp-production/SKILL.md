@@ -5,12 +5,12 @@ description: "Create, publish, or repair dual-format videos (long_16x9 and short
 
 # VP Production & Episode Lifecycle (`vp-production`)
 
-Executes dual-format video creation, publishing, and multi-platform packaging (`outline -> dialogue -> audio -> images -> video`) using the shared `./vp` CLI, `sys/format_profiles.py`, and channel data playbooks (`[vp-channel-registry](../vp-channel-registry/SKILL.md)`). Auto plans and executes end-to-end; review waits at explicit human checkpoints.
+Executes dual-format video creation, publishing, and multi-platform packaging (`outline -> dialogue -> audio -> images -> video`) using the shared `./vp` CLI, `sys/format_profiles.py`, and channel data playbooks (`[vp-su-ke-lai](../vp-su-ke-lai/SKILL.md)`). Auto plans and executes end-to-end; review waits at explicit human checkpoints.
 
 ## 1. Unified CLI & Workflow Routing
 Run `./vp status` before starting a batch, `./vp playbook <channel_id>` to read the target channel's 3-pillar contract, `./vp scaffold-short` / `./vp clone-en` to prepare V4 specs, `./vp short`, `./vp long-reborn`, or `./vp long-m1` to build, `./vp publish` to upload, and `./vp studio` for Web Dashboard inspection.
 
-- **Channel Selection & Playbooks:** [vp-channel-registry](../vp-channel-registry/SKILL.md)
+- **Channel Selection & Playbooks:** [vp-su-ke-lai](../vp-su-ke-lai/SKILL.md)
 - **Research, Packaging (`youtube_title <= 55` chars, `vocab/bank.py start`), Script & 4 Linters:** [vp-content-studio](../vp-content-studio/SKILL.md) · [script.md](references/script.md) · [narration-style.md](references/narration-style.md)
 - **Visual Style, Cinematography, 2.5D/30fps FX (`--fx-mode auto_niche`, `[PRO_FX]`/`[BESPOKE_FX]`) & Non-Forced Selection:** [vp-visual-fx](../vp-visual-fx/SKILL.md) · [cinematography.md](references/cinematography.md) · [visuals.md](references/visuals.md) · [render-capabilities](../../../sys/docs/render-capabilities.md)
 - **Omni 1.2 Flash Cinema, `gqrvfaRUOGY` Blueprint & Multi-T4 Chunked NVENC:** [vp-omni-flash-cinema](../vp-omni-flash-cinema/SKILL.md)

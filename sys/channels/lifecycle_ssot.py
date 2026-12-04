@@ -28,104 +28,17 @@ VALID_LIFECYCLE_STATES: tuple[str, ...] = ("ACTIVE", "CANARY", "STANDBY", "NEEDS
 
 WAVE_ASSIGNMENTS: dict[str, list[str]] = {
     "wave_0": ["su_ke_lai"],
-    "wave_1": ["ban_do_quyen_luc", "co_the_ke", "ho_so_ky_la", "chanh_niem_ke"],
-    "wave_2": ["loi_sang_soi", "nghe_song_sot", "luat_ngam", "banh_rang", "ua_sao_vay"],
-    "wave_3": [
-        "ai_binh_dan",
-        "nao_luoi",
-        "tui_tien",
-        "thuong_cho_kheo",
-        "dia_com",
-        "vu_tru_ti_hon",
-        "la_ban_hoc_thuat",
-        "luat_doi_thuong",
-        "minh_triet_song",
-        "tam_tinh_dem",
-    ],
-    "wave_4": [
-        "en_choke_point",
-        "en_cold_case_ink",
-        "en_inside_vessel",
-        "en_parable_lamp",
-        "en_macro_gears",
-        "en_second_arrow",
-    ],
-    "wave_5": [
-        "en_crowd_strings",
-        "en_career_leverage",
-        "en_pocket_cosmos",
-        "en_plain_sight_ai",
-        "en_kitchen_molecules",
-        "en_wait_how",
-        "en_lazy_brain",
-        "en_wallet_anatomy",
-        "en_fine_print",
-        "en_kindred_sketch",
-        "en_first_principles",
-        "en_bamboo_marble",
-    ],
 }
 
 WAVE_LABELS: dict[str, str] = {
     "wave_0": "Sóng 0 — Chủ Lực (Sử Kể Lại)",
-    "wave_1": "Sóng 1 — 4 Kênh VN 3D/GIS Mũi Nhọn",
-    "wave_2": "Sóng 2 — 5 Kênh VN Tín Hiệu Cao",
-    "wave_3": "Sóng 3 — 10 Kênh VN Mở Rộng",
-    "wave_4": "Sóng 4 — 6 Kênh EN Song Sinh Mũi Nhọn",
-    "wave_5": "Sóng 5 — 12 Kênh EN Song Sinh Còn Lại",
 }
 
-VN_TO_EN_TWIN_MAP: dict[str, str] = {
-    "ban_do_quyen_luc": "en_choke_point",
-    "ho_so_ky_la": "en_cold_case_ink",
-    "co_the_ke": "en_inside_vessel",
-    "su_ke_lai": "en_parable_lamp",
-    "banh_rang": "en_macro_gears",
-    "luat_ngam": "en_crowd_strings",
-    "nghe_song_sot": "en_career_leverage",
-    "vu_tru_ti_hon": "en_pocket_cosmos",
-    "ai_binh_dan": "en_plain_sight_ai",
-    "dia_com": "en_kitchen_molecules",
-    "ua_sao_vay": "en_wait_how",
-    "nao_luoi": "en_lazy_brain",
-    "tui_tien": "en_wallet_anatomy",
-    "luat_doi_thuong": "en_fine_print",
-    "thuong_cho_kheo": "en_kindred_sketch",
-    "la_ban_hoc_thuat": "en_first_principles",
-    "loi_sang_soi": "en_second_arrow",
-    "tam_tinh_dem": "en_bamboo_marble",
-    "chanh_niem_ke": "en_parable_lamp",
-    "minh_triet_song": "en_second_arrow",
-}
+VN_TO_EN_TWIN_MAP: dict[str, str] = {}
 
-EN_TO_VN_TWIN_MAP: dict[str, str] = {
-    "en_choke_point": "ban_do_quyen_luc",
-    "en_cold_case_ink": "ho_so_ky_la",
-    "en_inside_vessel": "co_the_ke",
-    "en_parable_lamp": "su_ke_lai",
-    "en_macro_gears": "banh_rang",
-    "en_crowd_strings": "luat_ngam",
-    "en_career_leverage": "nghe_song_sot",
-    "en_pocket_cosmos": "vu_tru_ti_hon",
-    "en_plain_sight_ai": "ai_binh_dan",
-    "en_kitchen_molecules": "dia_com",
-    "en_wait_how": "ua_sao_vay",
-    "en_lazy_brain": "nao_luoi",
-    "en_wallet_anatomy": "tui_tien",
-    "en_fine_print": "luat_doi_thuong",
-    "en_kindred_sketch": "thuong_cho_kheo",
-    "en_first_principles": "la_ban_hoc_thuat",
-    "en_second_arrow": "loi_sang_soi",
-    "en_bamboo_marble": "tam_tinh_dem",
-}
+EN_TO_VN_TWIN_MAP: dict[str, str] = {}
 
-ALIAS_TO_CANONICAL: dict[str, str] = {
-    **CHANNEL_ALIASES,
-    "en_scale_and_bone": "en_plain_sight_ai",
-    "en_root_and_canopy": "en_kitchen_molecules",
-    "en_spawn_to_apex": "en_wait_how",
-    "en_deep_time_strata": "en_parable_lamp",
-}
+ALIAS_TO_CANONICAL: dict[str, str] = dict(CHANNEL_ALIASES)
 
 
 def resolve_canonical_channel_id(raw_id: str) -> str:

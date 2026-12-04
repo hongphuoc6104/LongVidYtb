@@ -5,7 +5,7 @@ Read `PLAYBOOK.md` and the domain `SKILL.md` before acting. Precedence: `AGENTS.
 ## 1. Products & Pipeline (`sys/format_profiles.py`, `vp-production`)
 - Dual-mode (`sys/tools/produce_vn_dual_mode.py`): `short_9x16` (48–60s, Dual-Model Flow Router: `veo_3_1_lite` 10c Seam Mode + `macaron_cookie` Omni 1.2 Flash Frame-Link; retire `veo_3_1_fast`/`omni_1_1` before 2026-12-05) & `long_16x9` (8m30s–13m, 13m Explainer Blueprint, 240–350 BELUGA images, static Lanczos frame + `xfade=fade` default, or `--fx-mode auto_niche|full_fx|forensic_v2` with `[PRO_FX]`/`[BESPOKE_FX]` niche/topic branching).
 - Credit priority: P1 `full_chain` while any Flow profile has credit; P2 `images_only` only when 100% of pool is at 0 credits (cooldown ≠ 0 credits).
-- Chain: `vp-channel-registry` → `vp-content-studio` → `vp-visual-fx` → `vp-flow-cdp` → `vp-colab-bridge` → `vp-production`.
+- Chain: `vp-su-ke-lai` → `vp-content-studio` → `vp-character-studio` → `vp-visual-fx` → `vp-flow-cdp` → `vp-colab-bridge` → `vp-production`.
 - Philosophy: `sys/pillars.py` `ContentPhilosophy` (`cognition` default); tier-3 `screen_capture` requires user source.
 
 ## 2. Render, Audio & Chrome (`vp-colab-bridge`, `vp-flow-cdp`)

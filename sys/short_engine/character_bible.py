@@ -972,8 +972,10 @@ def apply_cast_continuity_to_spec(
         }
 
         explicit_cids = [str(c).strip() for c in (beat.get("character_ids") or []) if str(c).strip()]
+        person_count_raw = beat.get("person_count")
+        explicit_zero = person_count_raw is not None and int(person_count_raw) == 0
         beat_cids = list(dict.fromkeys([*explicit_cids, *det_beat["character_ids"]]))
-        visual_cids = list(dict.fromkeys([*explicit_cids, *det_beat["visual_character_ids"]]))
+        visual_cids = [] if explicit_zero else list(dict.fromkeys([*explicit_cids, *det_beat["visual_character_ids"]]))
 
         # If caller explicitly passed `character_ids` (e.g., 1-click Apply Cast on a generic/scaffolded spec),
         # prioritize requested IDs and bind generic human/commander beats to the requested hero/opponent.
